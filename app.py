@@ -90,6 +90,7 @@ class Main(QMainWindow):
                           ('色', self.pick_color), ('保存', self.save), ('名前を付けて保存', self.save_as),
                           ('再生/停止', self.toggle_play), ('動画カット', self.cut_video)]:
             a = QAction(label, self); a.triggered.connect(fn); tb.addAction(a)
+        self.setAcceptDrops(True)
         self.statusBar().showMessage('ファイルを開いてください')
     def set_mode(self, m):
         self.canvas.mode = None if self.canvas.mode == m else m
@@ -161,6 +162,11 @@ class Main(QMainWindow):
             QMessageBox.warning(self, 'エラー', 'ffmpeg が見つかりません')
         except subprocess.CalledProcessError as e:
             QMessageBox.warning(self, 'エラー', e.stderr.decode(errors='ignore')[-500:])
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls(): e.acceptProposedAction()
+    def dropEvent(self, e):
+        urls = e.mimeData().urls()
+        if urls: self.load(Path(urls[0].toLocalFile()))
     def keyPressEvent(self, e):
         if e.key() == Qt.Key.Key_Left: self.move(-1)
         elif e.key() == Qt.Key.Key_Right: self.move(1)

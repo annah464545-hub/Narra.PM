@@ -62,7 +62,9 @@ class Canvas(QLabel):
     def mouseMoveEvent(self, e):
         if self.pending_text and self._text_drag:
             at, pos0 = self._text_drag
-            self.text_pos = pos0 + (self._to_img(e.position().toPoint()) - at); self.start = self.text_pos; self.update(); return
+            np = pos0 + (self._to_img(e.position().toPoint()) - at)
+            self.text_pos = QPoint(max(0, min(self.pix.width(), np.x())), max(0, min(self.pix.height(), np.y())))
+            self.start = self.text_pos; self.update(); return
         if self.mode and self.start is not None:
             self.cur = self._to_img(e.position().toPoint()); self.update()
         elif self._pan_from is not None:
@@ -116,9 +118,14 @@ class Canvas(QLabel):
         pix = QPixmap(self.pix); p = QPainter(pix)
         p.setPen(self.pen_color); p.setFont(QFont('Yu Gothic UI', size, QFont.Weight.Bold))
         p.translate(at.x(), at.y()); p.rotate(angle)
-        p.drawText(QRect(0, 0, self.pix.width(), self.pix.height()), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop, text)
+        diag = self.pix.width() + self.pix.height()
+        p.drawText(QRect(0, 0, diag, diag), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop, text)
         p.end(); self.pending_text = None; self.preview_text = None; self.preview_angle = None; self.mode = None
         self.win.set_image_pix(pix); self.win.refresh_cursor()
+    def cancel_text(self):
+        self.pending_text = None; self.preview_text = None; self.preview_angle = None
+        self.text_pos = None; self._text_drag = None; self.mode = None; self.update()
+        self.win.refresh_cursor()
     def ask_angle(self, title, initial):
         dlg = QDialog(self); dlg.setWindowTitle(title)
         lay = QVBoxLayout(dlg)
@@ -135,7 +142,12 @@ class Canvas(QLabel):
         btns.accepted.connect(dlg.accept); btns.rejected.connect(dlg.reject)
         self.preview_angle = initial; self.update()
         ok = dlg.exec() == QDialog.DialogCode.Accepted
-        val = spin.value(); self.preview_angle = None; self.preview_text = None; self.pending_text = None; self.mouse_img = None; self.text_pos = None; self._text_drag = None; self.update()
+        val = spin.value()
+        if self.pending_text:  # フロート文字は残し、プレビュー角度だけ戻す
+            self.preview_angle = self.pending_text[2]
+        else:
+            self.preview_angle = None; self.preview_text = None; self.mouse_img = None
+        self.update()
         return val, ok
     def head_len(self):
         return max(15, min(self.pix.width(), self.pix.height()) // 30) if self.pix else 20
@@ -194,8 +206,10 @@ class Canvas(QLabel):
                 sx = self.pm.width()/self.pix.width(); sy = self.pm.height()/self.pix.height()
                 ox, oy = self._origin()
                 text, size = self.preview_text
-                p.setPen(self.pen_color); p.setFont(QFont('Yu Gothic UI', max(8, int(size*sx)), QFont.Weight.Bold))
-                p.translate(int(ox+self.start.x()*sx), int(oy+self.start.y()*sy)); p.rotate(self.preview_angle or 0); p.drawText(0, 0, text)
+                p.setPen(self.pen_color); p.setFont(QFont('Yu Gothic UI', max(1, round(size*sx)), QFont.Weight.Bold))
+                p.translate(int(ox+self.start.x()*sx), int(oy+self.start.y()*sy)); p.rotate(self.preview_angle or 0)
+                diag = int((self.pix.width() + self.pix.height()) * sx)
+                p.drawText(QRect(0, 0, diag, diag), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop, text)
         p.end()
 
 class Main(QMainWindow):
@@ -238,6 +252,12 @@ class Main(QMainWindow):
         c.setCursor(Qt.CursorShape.CrossCursor if c.mode else
                     Qt.CursorShape.OpenHandCursor if c.zoom > 1.0 else Qt.CursorShape.ArrowCursor)
     def set_mode(self, m):
+        if self.canvas.pending_text:
+            self.statusBar().showMessage('文字を確定するか、調整画面の「やめる」を押してください')
+            if getattr(self, '_text_ctl', None): self._text_ctl.raise_(); self._text_ctl.activateWindow()
+            return
+        if m == 'text' and not self.canvas.pix:
+            self.statusBar().showMessage('先に画像を開いてください'); return
         if m == 'text' and self.canvas.mode != 'text':
             dlg = QDialog(self); dlg.setWindowTitle('文字を作成')
             lay = QVBoxLayout(dlg); edit = QPlainTextEdit(); edit.setPlaceholderText('文字を入力（複数行可）')
@@ -268,8 +288,12 @@ class Main(QMainWindow):
                 sp = QSpinBox(); sp.setRange(lo, hi); sp.setValue(val); sp.setSuffix(suffix)
                 sl.valueChanged.connect(sp.setValue); sp.valueChanged.connect(sl.setValue); sp.valueChanged.connect(fn)
                 row.addWidget(_QL(label)); row.addWidget(sl, 1); row.addWidget(sp); cl.addLayout(row)
-            ok_btn = QPushButton('この位置で確定'); ok_btn.clicked.connect(lambda: (c.confirm_text(), ctl.close()))
-            cl.addWidget(ok_btn); ctl.show(); self._text_ctl = ctl
+            btn_row = QHBoxLayout()
+            ok_btn = QPushButton('この位置で確定'); ok_btn.clicked.connect(lambda: (c.confirm_text(), ctl.accept()))
+            ng_btn = QPushButton('やめる'); ng_btn.clicked.connect(ctl.reject)
+            btn_row.addWidget(ok_btn); btn_row.addWidget(ng_btn); cl.addLayout(btn_row)
+            ctl.rejected.connect(c.cancel_text)
+            ctl.show(); self._text_ctl = ctl
             self.statusBar().showMessage('ドラッグで移動し、大きさ・角度を調整して確定してください')
             return
         self.canvas.mode = None if self.canvas.mode == m else m
@@ -311,6 +335,9 @@ class Main(QMainWindow):
         self.idx = self.files.index(path) if path in self.files else -1
         self.show_file(path)
     def show_file(self, path):
+        if self.canvas.pending_text:
+            self.canvas.cancel_text()
+            if getattr(self, '_text_ctl', None): self._text_ctl.accept()
         self.current = path; self.dirty = False; self.setWindowTitle(f'Narra.Photo&Movie v{VERSION} - {path.name}')
         if path.suffix.lower() in VID:
             self.canvas.hide(); self.video.show(); self.seek.show()

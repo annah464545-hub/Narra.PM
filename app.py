@@ -4,7 +4,7 @@ from pathlib import Path
 from PyQt6.QtCore import Qt, QRect, QPoint, QUrl, QFileInfo
 from PyQt6.QtGui import QPixmap, QPainter, QPen, QColor, QFont, QImage, QImageReader, QTransform, QAction, QPolygon, QPainterPath
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QToolBar,
-    QMessageBox, QInputDialog, QColorDialog, QSlider, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QDialog, QSpinBox, QDialogButtonBox)
+    QMessageBox, QInputDialog, QColorDialog, QSlider, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QDialog, QSpinBox, QDialogButtonBox, QPlainTextEdit, QLabel as _QL)
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
@@ -27,7 +27,7 @@ class Canvas(QLabel):
         self.pix = None; self.pm = None; self.mode = None; self.start = None; self.cur = None
         self.pen_color = QColor('#ff0000'); self.pen_w = 3; self.pen_style = Qt.PenStyle.SolidLine; self.zoom = 1.0
         self.pan = QPoint(0, 0); self._pan_from = None; self.shape_angle = 0
-        self.text_size = None; self.text_angle = 0; self.preview_angle = None; self.preview_text = None
+        self.text_size = None; self.text_angle = 0; self.preview_angle = None; self.preview_text = None; self.pending_text = None; self.mouse_img = None
     def set_pix(self, pix):
         self.pix = pix; self.update_view()
     def update_view(self):
@@ -52,12 +52,23 @@ class Canvas(QLabel):
         y = (p.y()-oy) * self.pix.height() / max(self.pm.height(),1)
         return QPoint(int(x), int(y))
     def mousePressEvent(self, e):
+        if self.pending_text and self.pix:
+            text, size, angle = self.pending_text
+            at = self._to_img(e.position().toPoint())
+            pix = QPixmap(self.pix); p = QPainter(pix)
+            p.setPen(self.pen_color); p.setFont(QFont('Yu Gothic UI', size, QFont.Weight.Bold))
+            p.translate(at.x(), at.y()); p.rotate(angle)
+            p.drawText(QRect(0, 0, self.pix.width(), self.pix.height()), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop, text)
+            p.end(); self.pending_text = None; self.preview_text = None; self.mode = None
+            self.win.set_image_pix(pix); self.win.refresh_cursor(); return
         if self.mode and self.pix:
             self.start = self._to_img(e.position().toPoint()); self.cur = self.start
         elif self.pix and self.zoom > 1.0:
             self._pan_from = (e.position().toPoint(), QPoint(self.pan))
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
     def mouseMoveEvent(self, e):
+        if self.pending_text:
+            self.mouse_img = self._to_img(e.position().toPoint()); self.start = self.mouse_img; self.update(); return
         if self.mode and self.start is not None:
             self.cur = self._to_img(e.position().toPoint()); self.update()
         elif self._pan_from is not None:
@@ -119,7 +130,7 @@ class Canvas(QLabel):
         btns.accepted.connect(dlg.accept); btns.rejected.connect(dlg.reject)
         self.preview_angle = initial; self.update()
         ok = dlg.exec() == QDialog.DialogCode.Accepted
-        val = spin.value(); self.preview_angle = None; self.preview_text = None; self.update()
+        val = spin.value(); self.preview_angle = None; self.preview_text = None; self.pending_text = None; self.mouse_img = None; self.update()
         return val, ok
     def head_len(self):
         return max(15, min(self.pix.width(), self.pix.height()) // 30) if self.pix else 20
@@ -222,6 +233,26 @@ class Main(QMainWindow):
         c.setCursor(Qt.CursorShape.CrossCursor if c.mode else
                     Qt.CursorShape.OpenHandCursor if c.zoom > 1.0 else Qt.CursorShape.ArrowCursor)
     def set_mode(self, m):
+        if m == 'text' and self.canvas.mode != 'text':
+            dlg = QDialog(self); dlg.setWindowTitle('文字を作成')
+            lay = QVBoxLayout(dlg); edit = QPlainTextEdit(); edit.setPlaceholderText('文字を入力（複数行可）')
+            lay.addWidget(edit)
+            row = QHBoxLayout(); size_spin = QSpinBox(); size_spin.setRange(8, 500)
+            size_spin.setValue(self.canvas.text_size or 48); size_spin.setSuffix(' px')
+            angle_spin = QSpinBox(); angle_spin.setRange(-180, 180); angle_spin.setValue(self.canvas.text_angle); angle_spin.setSuffix(' 度')
+            row.addWidget(_QL('大きさ')); row.addWidget(size_spin); row.addWidget(_QL('角度')); row.addWidget(angle_spin)
+            lay.addLayout(row)
+            btns = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+            btns.accepted.connect(dlg.accept); btns.rejected.connect(dlg.reject); lay.addWidget(btns)
+            if dlg.exec() != QDialog.DialogCode.Accepted or not edit.toPlainText().strip():
+                return
+            self.canvas.text_size = size_spin.value(); self.canvas.text_angle = angle_spin.value()
+            self.canvas.pending_text = (edit.toPlainText(), size_spin.value(), angle_spin.value())
+            self.canvas.preview_text = (edit.toPlainText(), size_spin.value())
+            self.canvas.preview_angle = angle_spin.value()
+            self.canvas.mode = 'text'; self.refresh_cursor()
+            self.statusBar().showMessage('置きたい位置をクリックしてください')
+            return
         self.canvas.mode = None if self.canvas.mode == m else m
         self.refresh_cursor()
         self.statusBar().showMessage(f'モード: {self.canvas.mode or "なし"}')

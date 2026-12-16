@@ -90,7 +90,8 @@ class Canvas(QLabel):
                 rad = R if i % 2 == 0 else R * 0.45
                 ang = -math.pi / 2 + i * math.pi / 5
                 pts.append(QPoint(int(cx + rad * math.cos(ang)), int(cy + rad * math.sin(ang))))
-            p.drawPolygon(QPolygon(pts))
+            for i in range(len(pts)):
+                p.drawLine(pts[i], pts[(i + 1) % len(pts)])
         elif self.mode == 'balloon':
             path = QPainterPath()
             path.addRoundedRect(float(r.x()), float(r.y()), float(r.width()), float(int(r.height() * 0.75)), 20.0, 20.0)

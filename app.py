@@ -1,8 +1,8 @@
 """Narra.Photo&Movie (Narra.PM) - simple photo/movie viewer & light editor."""
-import os, subprocess, sys
+import os, shutil, subprocess, sys
 from pathlib import Path
 from PyQt6.QtCore import Qt, QRect, QPoint, QUrl
-from PyQt6.QtGui import QPixmap, QPainter, QPen, QColor, QFont, QImage, QAction
+from PyQt6.QtGui import QPixmap, QPainter, QPen, QColor, QFont, QImage, QImageReader, QTransform, QAction
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QToolBar,
     QMessageBox, QInputDialog, QColorDialog, QSlider, QWidget, QVBoxLayout, QHBoxLayout, QPushButton)
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
@@ -11,18 +11,25 @@ from PyQt6.QtMultimediaWidgets import QVideoWidget
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff'}
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
 
+def find_ffmpeg():
+    # Narra.TV for Win と同じ順: exeと同じフォルダ → ffmpegフォルダ → PATH
+    base = Path(sys.executable).parent if getattr(sys, 'frozen', False) else Path(__file__).parent
+    for cand in (base / 'ffmpeg.exe', base / 'ffmpeg' / 'ffmpeg.exe', base / 'ffmpeg'):
+        if cand.is_file(): return str(cand)
+    return shutil.which('ffmpeg')
+
 class Canvas(QLabel):
     def __init__(self, win):
         super().__init__(); self.win = win
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setStyleSheet('background:#111;color:#fff')
         self.pix = None; self.mode = None; self.start = None; self.cur = None
-        self.pen_color = QColor('#ff0000'); self.pen_w = 3
+        self.pen_color = QColor('#ff0000'); self.pen_w = 3; self.pen_style = Qt.PenStyle.SolidLine; self.zoom = 1.0
     def set_pix(self, pix):
         self.pix = pix; self.update_view()
     def update_view(self):
         if self.pix:
-            self.setPixmap(self.pix.scaled(self.size(), Qt.AspectRatioMode.KeepAspectRatio,
+            self.setPixmap(self.pix.scaled(int(self.width()*self.zoom), int(self.height()*self.zoom), Qt.AspectRatioMode.KeepAspectRatio,
                                           Qt.TransformationMode.SmoothTransformation))
     def resizeEvent(self, e): super().resizeEvent(e); self.update_view()
     def _to_img(self, p):
@@ -48,13 +55,14 @@ class Canvas(QLabel):
                 self.win.set_image_pix(self.pix.copy(r))
         elif self.mode == 'line':
             pix = QPixmap(self.pix); p = QPainter(pix)
-            p.setPen(QPen(self.pen_color, self.pen_w)); p.drawLine(self.start, end); p.end()
+            w = max(3, min(self.pix.width(), self.pix.height()) // 300)
+            p.setPen(QPen(self.pen_color, w)); p.drawLine(self.start, end); p.end()
             self.win.set_image_pix(pix)
         elif self.mode == 'text':
             text, ok = QInputDialog.getText(self, 'テキスト', '文字を入力')
             if ok and text:
                 pix = QPixmap(self.pix); p = QPainter(pix)
-                p.setPen(self.pen_color); p.setFont(QFont('Yu Gothic UI', 32, QFont.Weight.Bold))
+                p.setPen(self.pen_color); p.setFont(QFont('Yu Gothic UI', max(32, min(self.pix.width(), self.pix.height()) // 25), QFont.Weight.Bold))
                 p.drawText(self.start, text); p.end(); self.win.set_image_pix(pix)
         self.start = None; self.cur = None; self.update()
     def paintEvent(self, e):
@@ -67,6 +75,14 @@ class Canvas(QLabel):
                 r = QRect(int(ox+self.start.x()*sx), int(oy+self.start.y()*sy),
                           int((self.cur.x()-self.start.x())*sx), int((self.cur.y()-self.start.y())*sy)).normalized()
                 p = QPainter(self); p.setPen(QPen(QColor('#1953E3'), 2)); p.drawRect(r); p.end()
+        elif self.mode == 'line' and self.start is not None and self.cur is not None and self.pix:
+            pm = self.pixmap()
+            if pm:
+                ox = (self.width()-pm.width())//2; oy = (self.height()-pm.height())//2
+                sx = pm.width()/self.pix.width(); sy = pm.height()/self.pix.height()
+                p = QPainter(self); p.setPen(QPen(self.pen_color, 2))
+                p.drawLine(int(ox+self.start.x()*sx), int(oy+self.start.y()*sy),
+                           int(ox+self.cur.x()*sx), int(oy+self.cur.y()*sy)); p.end()
 
 class Main(QMainWindow):
     def __init__(self):
@@ -77,7 +93,7 @@ class Main(QMainWindow):
         self.player = QMediaPlayer(); self.audio = QAudioOutput(); self.player.setAudioOutput(self.audio)
         self.player.setVideoOutput(self.video)
         self.seek = QSlider(Qt.Orientation.Horizontal); self.seek.hide()
-        self.player.positionChanged.connect(lambda p: self.seek.setValue(p))
+        self.player.positionChanged.connect(lambda p: None if self.seek.isSliderDown() else self.seek.setValue(p))
         self.player.durationChanged.connect(lambda d: self.seek.setRange(0, d))
         self.seek.sliderMoved.connect(self.player.setPosition)
         central = QWidget(); lay = QVBoxLayout(central)
@@ -87,21 +103,45 @@ class Main(QMainWindow):
         for label, fn in [('開く', self.open_file), ('◀', lambda: self.move(-1)), ('▶', lambda: self.move(1)),
                           ('回転', self.rotate), ('切り取り', lambda: self.set_mode('crop')),
                           ('線', lambda: self.set_mode('line')), ('文字', lambda: self.set_mode('text')),
-                          ('色', self.pick_color), ('保存', self.save), ('名前を付けて保存', self.save_as),
+                          ('色', self.pick_color), ('線種', self.pick_style), ('太さ', self.pick_width), ('拡大', lambda: self.set_zoom(1.25)), ('縮小', lambda: self.set_zoom(0.8)), ('全体表示', lambda: self.set_zoom(0)), ('保存', self.save), ('名前を付けて保存', self.save_as),
                           ('再生/停止', self.toggle_play), ('動画カット', self.cut_video)]:
             a = QAction(label, self); a.triggered.connect(fn); tb.addAction(a)
         self.setAcceptDrops(True)
-        self.statusBar().showMessage('ファイルを開いてください')
+        self.statusBar().showMessage('ファイルを開いてください（ドラッグ＆ドロップもできます）')
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls(): e.acceptProposedAction()
+    def dropEvent(self, e):
+        for u in e.mimeData().urls():
+            path = Path(u.toLocalFile())
+            if path.suffix.lower() in IMG | VID:
+                self.load(path); break
+    def confirm_discard(self):
+        if not self.dirty: return True
+        r = QMessageBox.question(self, '未保存の編集', '編集が保存されていません。破棄して移動しますか？')
+        return r == QMessageBox.StandardButton.Yes
     def set_mode(self, m):
         self.canvas.mode = None if self.canvas.mode == m else m
+        self.canvas.setCursor(Qt.CursorShape.CrossCursor if self.canvas.mode else Qt.CursorShape.ArrowCursor)
         self.statusBar().showMessage(f'モード: {self.canvas.mode or "なし"}')
+    def pick_style(self):
+        items = ['実線','破線','点線','一点鎖線']
+        item, ok = QInputDialog.getItem(self, '線種', '線種を選択', items, 0, False)
+        if ok:
+            self.canvas.pen_style = [Qt.PenStyle.SolidLine, Qt.PenStyle.DashLine, Qt.PenStyle.DotLine, Qt.PenStyle.DashDotLine][items.index(item)]
+    def pick_width(self):
+        w, ok = QInputDialog.getInt(self, '太さ', '線の太さ(px)', self.canvas.pen_w, 1, 50)
+        if ok: self.canvas.pen_w = w
+    def set_zoom(self, f):
+        self.canvas.zoom = 1.0 if f == 0 else max(0.1, min(8.0, self.canvas.zoom * f))
+        self.canvas.update_view()
     def pick_color(self):
         c = QColorDialog.getColor(self.canvas.pen_color, self)
         if c.isValid(): self.canvas.pen_color = c
     def open_file(self):
-        path, _ = QFileDialog.getOpenFileName(self, '開く', '', '画像・動画 (*.jpg *.jpeg *.png *.bmp *.gif *.webp *.mp4 *.mkv *.mov *.avi *.webm)')
+        path, _ = QFileDialog.getOpenFileName(self, '開く', '', '画像・動画 (*.jpg *.jpeg *.png *.bmp *.gif *.webp *.tif *.tiff *.mp4 *.mkv *.mov *.avi *.webm *.wmv *.m4v)')
         if path: self.load(Path(path))
     def load(self, path):
+        if not self.confirm_discard(): return
         folder = path.parent
         self.files = sorted([p for p in folder.iterdir() if p.suffix.lower() in IMG|VID])
         self.idx = self.files.index(path) if path in self.files else -1
@@ -113,25 +153,34 @@ class Main(QMainWindow):
             self.player.setSource(QUrl.fromLocalFile(str(path))); self.player.play()
         else:
             self.player.stop(); self.video.hide(); self.seek.hide(); self.canvas.show()
-            pix = QPixmap(str(path))
+            reader = QImageReader(str(path)); reader.setAutoTransform(True)
+            pix = QPixmap.fromImage(reader.read())
             if pix.isNull(): QMessageBox.warning(self, 'エラー', '画像を開けませんでした'); return
             self.canvas.set_pix(pix)
     def move(self, d):
-        if self.files and 0 <= self.idx + d < len(self.files):
+        if self.files and 0 <= self.idx + d < len(self.files) and self.confirm_discard():
             self.idx += d; self.show_file(self.files[self.idx])
     def set_image_pix(self, pix):
         self.canvas.set_pix(pix); self.dirty = True
     def rotate(self):
         if self.canvas.pix:
-            self.set_image_pix(self.canvas.pix.transformed(__import__('PyQt6.QtGui', fromlist=['QTransform']).QTransform().rotate(90)))
+            self.set_image_pix(self.canvas.pix.transformed(QTransform().rotate(90), Qt.TransformationMode.SmoothTransformation))
     def save(self):
         if self.current and self.canvas.pix and self.current.suffix.lower() in IMG:
-            self.canvas.pix.save(str(self.current)); self.dirty = False
-            self.statusBar().showMessage('保存しました')
+            if self.canvas.pix.save(str(self.current)):
+                self.dirty = False; self.statusBar().showMessage('保存しました')
+            else:
+                QMessageBox.warning(self, 'エラー',
+                    'この形式では上書き保存できませんでした。「名前を付けて保存」でPNGかJPEGを選んでください。')
     def save_as(self):
         if not self.canvas.pix: return
         path, _ = QFileDialog.getSaveFileName(self, '名前を付けて保存', '', 'PNG (*.png);;JPEG (*.jpg)')
-        if path: self.canvas.pix.save(path)
+        if path:
+            if not Path(path).suffix: path += '.png'
+            if self.canvas.pix.save(path):
+                self.dirty = False; self.statusBar().showMessage('保存しました')
+            else:
+                QMessageBox.warning(self, 'エラー', '保存できませんでした')
     def toggle_play(self):
         if self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState: self.player.pause()
         else: self.player.play()
@@ -147,21 +196,36 @@ class Main(QMainWindow):
                 a, b = part.split('-'); segs.append((float(a), float(b)))
         except ValueError:
             QMessageBox.warning(self, 'エラー', '入力形式が正しくありません'); return
+        if any(a < 0 or b <= a for a, b in segs):
+            QMessageBox.warning(self, 'エラー', '区間は「開始<終了」で入力してください'); return
+        ffmpeg = find_ffmpeg()
+        if not ffmpeg:
+            QMessageBox.warning(self, 'エラー',
+                'ffmpeg が見つかりません。Narra.PM.exe と同じフォルダに ffmpeg.exe を置いてください。'); return
         out, _ = QFileDialog.getSaveFileName(self, '保存先', '', 'MP4 (*.mp4)')
         if not out: return
-        filters = ''.join(f'[0:v]trim={a}:{b},setpts=PTS-STARTPTS[v{i}];[0:a]atrim={a}:{b},asetpts=PTS-STARTPTS[a{i}];'
-                          for i, (a, b) in enumerate(segs))
-        concat_in = ''.join(f'[v{i}][a{i}]' for i in range(len(segs)))
-        fc = filters + f'{concat_in}concat=n={len(segs)}:v=1:a=1[outv][outa]'
-        cmd = ['ffmpeg', '-y', '-i', str(self.current), '-filter_complex', fc,
-               '-map', '[outv]', '-map', '[outa]', out]
-        try:
-            subprocess.run(cmd, check=True, capture_output=True)
+        def run(with_audio):
+            if with_audio:
+                filters = ''.join(f'[0:v]trim={a}:{b},setpts=PTS-STARTPTS[v{i}];[0:a]atrim={a}:{b},asetpts=PTS-STARTPTS[a{i}];'
+                                  for i, (a, b) in enumerate(segs))
+                concat_in = ''.join(f'[v{i}][a{i}]' for i in range(len(segs)))
+                fc = filters + f'{concat_in}concat=n={len(segs)}:v=1:a=1[outv][outa]'
+                maps = ['-map', '[outv]', '-map', '[outa]']
+            else:
+                filters = ''.join(f'[0:v]trim={a}:{b},setpts=PTS-STARTPTS[v{i}];'
+                                  for i, (a, b) in enumerate(segs))
+                concat_in = ''.join(f'[v{i}]' for i in range(len(segs)))
+                fc = filters + f'{concat_in}concat=n={len(segs)}:v=1:a=0[outv]'
+                maps = ['-map', '[outv]']
+            cmd = [ffmpeg, '-y', '-i', str(self.current), '-filter_complex', fc] + maps + [out]
+            kw = {'creationflags': subprocess.CREATE_NO_WINDOW} if sys.platform == 'win32' else {}
+            return subprocess.run(cmd, capture_output=True, **kw)
+        r = run(True)
+        if r.returncode != 0: r = run(False)  # 音声のない動画向けに映像のみで再試行
+        if r.returncode == 0:
             QMessageBox.information(self, '完了', '動画を保存しました')
-        except FileNotFoundError:
-            QMessageBox.warning(self, 'エラー', 'ffmpeg が見つかりません')
-        except subprocess.CalledProcessError as e:
-            QMessageBox.warning(self, 'エラー', e.stderr.decode(errors='ignore')[-500:])
+        else:
+            QMessageBox.warning(self, 'エラー', r.stderr.decode(errors='ignore')[-500:])
     def dragEnterEvent(self, e):
         if e.mimeData().hasUrls(): e.acceptProposedAction()
     def dropEvent(self, e):

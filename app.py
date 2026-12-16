@@ -1,13 +1,14 @@
 """Narra.Photo&Movie (Narra.PM) - simple photo/movie viewer & light editor."""
 import math, os, shutil, subprocess, sys
 from pathlib import Path
-from PyQt6.QtCore import Qt, QRect, QPoint, QUrl
+from PyQt6.QtCore import Qt, QRect, QPoint, QUrl, QFileInfo
 from PyQt6.QtGui import QPixmap, QPainter, QPen, QColor, QFont, QImage, QImageReader, QTransform, QAction, QPolygon, QPainterPath
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QToolBar,
     QMessageBox, QInputDialog, QColorDialog, QSlider, QWidget, QVBoxLayout, QHBoxLayout, QPushButton)
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
+VERSION = '0.1.1'
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff'}
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
 
@@ -23,30 +24,47 @@ class Canvas(QLabel):
         super().__init__(); self.win = win
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setStyleSheet('background:#111;color:#fff')
-        self.pix = None; self.mode = None; self.start = None; self.cur = None
+        self.pix = None; self.pm = None; self.mode = None; self.start = None; self.cur = None
         self.pen_color = QColor('#ff0000'); self.pen_w = 3; self.pen_style = Qt.PenStyle.SolidLine; self.zoom = 1.0
+        self.pan = QPoint(0, 0); self._pan_from = None
     def set_pix(self, pix):
         self.pix = pix; self.update_view()
     def update_view(self):
         if self.pix:
-            self.setPixmap(self.pix.scaled(int(self.width()*self.zoom), int(self.height()*self.zoom), Qt.AspectRatioMode.KeepAspectRatio,
-                                          Qt.TransformationMode.SmoothTransformation))
+            self.pm = self.pix.scaled(max(1,int(self.width()*self.zoom)), max(1,int(self.height()*self.zoom)),
+                                      Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+            self._clamp_pan(); self.update()
+    def _origin(self):
+        if not self.pm: return 0, 0
+        return (self.width()-self.pm.width())//2 + self.pan.x(), (self.height()-self.pm.height())//2 + self.pan.y()
+    def _clamp_pan(self):
+        if not self.pm: return
+        mx = max(0, (self.pm.width()-self.width())//2); my = max(0, (self.pm.height()-self.height())//2)
+        self.pan = QPoint(max(-mx, min(mx, self.pan.x())), max(-my, min(my, self.pan.y())))
+    def eff_width(self):
+        return max(1, int(self.pen_w * max(1, min(self.pix.width(), self.pix.height()) // 1000))) if self.pix else self.pen_w
     def resizeEvent(self, e): super().resizeEvent(e); self.update_view()
     def _to_img(self, p):
-        if not self.pix: return p
-        pm = self.pixmap()
-        if not pm: return p
-        ox = (self.width()-pm.width())//2; oy = (self.height()-pm.height())//2
-        x = (p.x()-ox) * self.pix.width() / max(pm.width(),1)
-        y = (p.y()-oy) * self.pix.height() / max(pm.height(),1)
+        if not self.pix or not self.pm: return p
+        ox, oy = self._origin()
+        x = (p.x()-ox) * self.pix.width() / max(self.pm.width(),1)
+        y = (p.y()-oy) * self.pix.height() / max(self.pm.height(),1)
         return QPoint(int(x), int(y))
     def mousePressEvent(self, e):
         if self.mode and self.pix:
             self.start = self._to_img(e.position().toPoint()); self.cur = self.start
+        elif self.pix and self.zoom > 1.0:
+            self._pan_from = (e.position().toPoint(), QPoint(self.pan))
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
     def mouseMoveEvent(self, e):
         if self.mode and self.start is not None:
             self.cur = self._to_img(e.position().toPoint()); self.update()
+        elif self._pan_from is not None:
+            pos, pan0 = self._pan_from
+            self.pan = pan0 + (e.position().toPoint() - pos); self._clamp_pan(); self.update()
     def mouseReleaseEvent(self, e):
+        if self._pan_from is not None:
+            self._pan_from = None; self.win.refresh_cursor(); return
         if not (self.mode and self.start is not None and self.pix): return
         end = self._to_img(e.position().toPoint())
         if self.mode == 'crop':
@@ -55,8 +73,8 @@ class Canvas(QLabel):
                 self.win.set_image_pix(self.pix.copy(r))
         elif self.mode in ('line','arrow','darrow','ellipse','rect','star','balloon'):
             pix = QPixmap(self.pix); p = QPainter(pix)
-            w = max(1, int(self.pen_w * max(1, min(self.pix.width(), self.pix.height()) // 1000)))
-            p.setPen(QPen(self.pen_color, w, self.pen_style)); self.draw_shape(p, self.start, end); p.end()
+            pen = QPen(self.pen_color, self.eff_width(), self.pen_style); pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            p.setPen(pen); self.draw_shape(p, self.start, end, self.head_len()); p.end()
             self.win.set_image_pix(pix)
         elif self.mode == 'text':
             text, ok = QInputDialog.getText(self, 'テキスト', '文字を入力')
@@ -65,19 +83,20 @@ class Canvas(QLabel):
                 p.setPen(self.pen_color); p.setFont(QFont('Yu Gothic UI', max(32, min(self.pix.width(), self.pix.height()) // 25), QFont.Weight.Bold))
                 p.drawText(self.start, text); p.end(); self.win.set_image_pix(pix)
         self.start = None; self.cur = None; self.update()
-    def draw_shape(self, p, a, b):
+    def head_len(self):
+        return max(15, min(self.pix.width(), self.pix.height()) // 30) if self.pix else 20
+    def draw_shape(self, p, a, b, head):
         r = QRect(a, b).normalized()
         if self.mode == 'line':
             p.drawLine(a, b)
         elif self.mode in ('arrow', 'darrow'):
             p.drawLine(a, b)
-            L = max(15, min(self.pix.width(), self.pix.height()) // 30) if self.pix else 20
             tips = [(b, a)] + ([(a, b)] if self.mode == 'darrow' else [])
             for pt, other in tips:
                 ang = math.atan2(pt.y() - other.y(), pt.x() - other.x())
                 for sgn in (1, -1):
                     ha = ang + math.pi + sgn * 0.45
-                    p.drawLine(pt, QPoint(int(pt.x() + L * math.cos(ha)), int(pt.y() + L * math.sin(ha))))
+                    p.drawLine(pt, QPoint(int(pt.x() + head * math.cos(ha)), int(pt.y() + head * math.sin(ha))))
         elif self.mode == 'ellipse':
             p.drawEllipse(r)
         elif self.mode == 'rect':
@@ -101,28 +120,24 @@ class Canvas(QLabel):
                              QPoint(r.x() + r.width() // 2, r.y() + int(r.height() * 0.75))])
             p.drawPolygon(tail)
     def paintEvent(self, e):
-        super().paintEvent(e)
-        if self.mode == 'crop' and self.start is not None and self.cur is not None and self.pix:
-            pm = self.pixmap()
-            if pm:
-                ox = (self.width()-pm.width())//2; oy = (self.height()-pm.height())//2
-                sx = pm.width()/self.pix.width(); sy = pm.height()/self.pix.height()
-                r = QRect(int(ox+self.start.x()*sx), int(oy+self.start.y()*sy),
-                          int((self.cur.x()-self.start.x())*sx), int((self.cur.y()-self.start.y())*sy)).normalized()
-                p = QPainter(self); p.setPen(QPen(QColor('#1953E3'), 2)); p.drawRect(r); p.end()
-        elif self.mode in ('line','arrow','darrow','ellipse','rect','star','balloon') and self.start is not None and self.cur is not None and self.pix:
-            pm = self.pixmap()
-            if pm:
-                ox = (self.width()-pm.width())//2; oy = (self.height()-pm.height())//2
-                sx = pm.width()/self.pix.width(); sy = pm.height()/self.pix.height()
-                p = QPainter(self); p.setPen(QPen(self.pen_color, max(1, self.pen_w), self.pen_style))
+        p = QPainter(self); p.fillRect(self.rect(), QColor('#111111'))
+        if self.pm:
+            ox, oy = self._origin(); p.drawPixmap(ox, oy, self.pm)
+            if self.mode in ('crop','line','arrow','darrow','ellipse','rect','star','balloon') and self.start is not None and self.cur is not None and self.pix:
+                sx = self.pm.width()/self.pix.width(); sy = self.pm.height()/self.pix.height()
                 a = QPoint(int(ox+self.start.x()*sx), int(oy+self.start.y()*sy))
                 b = QPoint(int(ox+self.cur.x()*sx), int(oy+self.cur.y()*sy))
-                self.draw_shape(p, a, b); p.end()
+                if self.mode == 'crop':
+                    p.setPen(QPen(QColor('#1953E3'), 2)); p.drawRect(QRect(a, b).normalized())
+                else:
+                    pen = QPen(self.pen_color, max(1, round(self.eff_width()*sx)), self.pen_style)
+                    pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
+                    self.draw_shape(p, a, b, max(8, round(self.head_len()*sx)))
+        p.end()
 
 class Main(QMainWindow):
     def __init__(self):
-        super().__init__(); self.setWindowTitle('Narra.Photo&Movie'); self.resize(1100, 750)
+        super().__init__(); self.setWindowTitle(f'Narra.Photo&Movie v{VERSION}'); self.resize(1100, 750)
         self.files = []; self.idx = -1; self.current = None; self.dirty = False
         self.canvas = Canvas(self)
         self.video = QVideoWidget(); self.video.hide()
@@ -149,19 +164,24 @@ class Main(QMainWindow):
     def dropEvent(self, e):
         for u in e.mimeData().urls():
             path = Path(u.toLocalFile())
-            if path.suffix.lower() in IMG | VID:
+            if path.suffix.lower() in IMG | VID | {'.lnk'}:
                 self.load(path); break
     def confirm_discard(self):
         if not self.dirty: return True
         r = QMessageBox.question(self, '未保存の編集', '編集が保存されていません。破棄して移動しますか？')
         return r == QMessageBox.StandardButton.Yes
+    def refresh_cursor(self):
+        c = self.canvas
+        c.setCursor(Qt.CursorShape.CrossCursor if c.mode else
+                    Qt.CursorShape.OpenHandCursor if c.zoom > 1.0 else Qt.CursorShape.ArrowCursor)
     def set_mode(self, m):
         self.canvas.mode = None if self.canvas.mode == m else m
-        self.canvas.setCursor(Qt.CursorShape.CrossCursor if self.canvas.mode else Qt.CursorShape.ArrowCursor)
+        self.refresh_cursor()
         self.statusBar().showMessage(f'モード: {self.canvas.mode or "なし"}')
     def pick_style(self):
         items = ['実線','破線','点線','一点鎖線']
-        item, ok = QInputDialog.getItem(self, '線種', '線種を選択', items, 0, False)
+        cur = [Qt.PenStyle.SolidLine, Qt.PenStyle.DashLine, Qt.PenStyle.DotLine, Qt.PenStyle.DashDotLine].index(self.canvas.pen_style)
+        item, ok = QInputDialog.getItem(self, '線種', '線種を選択', items, cur, False)
         if ok:
             self.canvas.pen_style = [Qt.PenStyle.SolidLine, Qt.PenStyle.DashLine, Qt.PenStyle.DotLine, Qt.PenStyle.DashDotLine][items.index(item)]
     def pick_width(self):
@@ -169,7 +189,8 @@ class Main(QMainWindow):
         if ok: self.canvas.pen_w = w
     def set_zoom(self, f):
         self.canvas.zoom = 1.0 if f == 0 else max(0.1, min(8.0, self.canvas.zoom * f))
-        self.canvas.update_view()
+        if self.canvas.zoom <= 1.0: self.canvas.pan = QPoint(0, 0)
+        self.canvas.update_view(); self.refresh_cursor()
     def pick_color(self):
         c = QColorDialog.getColor(self.canvas.pen_color, self)
         if c.isValid(): self.canvas.pen_color = c
@@ -177,13 +198,16 @@ class Main(QMainWindow):
         path, _ = QFileDialog.getOpenFileName(self, '開く', '', '画像・動画 (*.jpg *.jpeg *.png *.bmp *.gif *.webp *.tif *.tiff *.mp4 *.mkv *.mov *.avi *.webm *.wmv *.m4v)')
         if path: self.load(Path(path))
     def load(self, path):
+        if path.suffix.lower() == '.lnk':  # ショートカットは実体を解決
+            target = QFileInfo(str(path)).symLinkTarget()
+            if target: path = Path(target)
         if not self.confirm_discard(): return
         folder = path.parent
         self.files = sorted([p for p in folder.iterdir() if p.suffix.lower() in IMG|VID])
         self.idx = self.files.index(path) if path in self.files else -1
         self.show_file(path)
     def show_file(self, path):
-        self.current = path; self.dirty = False; self.setWindowTitle(f'Narra.Photo&Movie - {path.name}')
+        self.current = path; self.dirty = False; self.setWindowTitle(f'Narra.Photo&Movie v{VERSION} - {path.name}')
         if path.suffix.lower() in VID:
             self.canvas.hide(); self.video.show(); self.seek.show()
             self.player.setSource(QUrl.fromLocalFile(str(path))); self.player.play()
@@ -192,6 +216,7 @@ class Main(QMainWindow):
             reader = QImageReader(str(path)); reader.setAutoTransform(True)
             pix = QPixmap.fromImage(reader.read())
             if pix.isNull(): QMessageBox.warning(self, 'エラー', '画像を開けませんでした'); return
+            self.canvas.zoom = 1.0; self.canvas.pan = QPoint(0, 0); self.refresh_cursor()
             self.canvas.set_pix(pix)
     def move(self, d):
         if self.files and 0 <= self.idx + d < len(self.files) and self.confirm_discard():
@@ -262,11 +287,6 @@ class Main(QMainWindow):
             QMessageBox.information(self, '完了', '動画を保存しました')
         else:
             QMessageBox.warning(self, 'エラー', r.stderr.decode(errors='ignore')[-500:])
-    def dragEnterEvent(self, e):
-        if e.mimeData().hasUrls(): e.acceptProposedAction()
-    def dropEvent(self, e):
-        urls = e.mimeData().urls()
-        if urls: self.load(Path(urls[0].toLocalFile()))
     def keyPressEvent(self, e):
         if e.key() == Qt.Key.Key_Left: self.move(-1)
         elif e.key() == Qt.Key.Key_Right: self.move(1)

@@ -2,7 +2,7 @@
 import os, shutil, subprocess, sys
 from pathlib import Path
 from PyQt6.QtCore import Qt, QRect, QPoint, QUrl
-from PyQt6.QtGui import QPixmap, QPainter, QPen, QColor, QFont, QImage, QImageReader, QTransform, QAction
+from PyQt6.QtGui import QPixmap, QPainter, QPen, QColor, QFont, QImage, QImageReader, QTransform, QAction, QPolygon, QPainterPath
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QToolBar,
     QMessageBox, QInputDialog, QColorDialog, QSlider, QWidget, QVBoxLayout, QHBoxLayout, QPushButton)
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
@@ -53,10 +53,10 @@ class Canvas(QLabel):
             r = QRect(self.start, end).normalized().intersected(self.pix.rect())
             if r.width() > 5 and r.height() > 5:
                 self.win.set_image_pix(self.pix.copy(r))
-        elif self.mode == 'line':
+        elif self.mode in ('line','arrow','darrow','ellipse','rect','star','balloon'):
             pix = QPixmap(self.pix); p = QPainter(pix)
             w = max(1, int(self.pen_w * max(1, min(self.pix.width(), self.pix.height()) // 1000)))
-            p.setPen(QPen(self.pen_color, w, self.pen_style)); p.drawLine(self.start, end); p.end()
+            p.setPen(QPen(self.pen_color, w, self.pen_style)); self.draw_shape(p, self.start, end); p.end()
             self.win.set_image_pix(pix)
         elif self.mode == 'text':
             text, ok = QInputDialog.getText(self, 'テキスト', '文字を入力')
@@ -65,6 +65,34 @@ class Canvas(QLabel):
                 p.setPen(self.pen_color); p.setFont(QFont('Yu Gothic UI', max(32, min(self.pix.width(), self.pix.height()) // 25), QFont.Weight.Bold))
                 p.drawText(self.start, text); p.end(); self.win.set_image_pix(pix)
         self.start = None; self.cur = None; self.update()
+    def draw_shape(self, p, a, b):
+        r = QRect(a, b).normalized()
+        if self.mode == 'line': p.drawLine(a, b)
+        elif self.mode in ('arrow','darrow'):
+            p.drawLine(a, b)
+            for pt, other in [(b, a)] + ([(a, b)] if self.mode == 'darrow' else []):
+                ang = math.atan2(pt.y()-other.y(), pt.x()-other.x()); L = max(15, min(self.pix.width(), self.pix.height())//30)
+                for d in (2.6, -2.6):
+                    p.drawLine(pt, QPoint(int(pt.x()-L*math.cos(ang+d-3.14159+3.14159)), int(pt.y()-L*math.sin(ang+d))) if False else QPoint(int(pt.x()+L*math.cos(ang+3.14159+d-2.6+ (0 if d>0 else 0))), int(pt.y()+L*math.sin(ang+3.14159+d-2.6))) if False else pt)
+                # arrow head
+                for sgn in (1, -1):
+                    ha = ang + math.pi + sgn*0.45
+                    p.drawLine(pt, QPoint(int(pt.x()+L*math.cos(ha)), int(pt.y()+L*math.sin(ha))))
+        elif self.mode == 'ellipse': p.drawEllipse(r)
+        elif self.mode == 'rect': p.drawRect(r)
+        elif self.mode == 'star':
+            cx, cy = r.center().x(), r.center().y(); R = max(r.width(), r.height())//2; pts = []
+            for i in range(10):
+                rad = R if i % 2 == 0 else R*0.45; ang = -math.pi/2 + i*math.pi/5
+                pts.append(QPoint(int(cx+rad*math.cos(ang)), int(cy+rad*math.sin(ang))))
+            p.drawPolygon(QPolygon(pts))
+        elif self.mode == 'balloon':
+            path = QPainterPath(); path.addRoundedRect(r.x(), r.y(), r.width(), int(r.height()*0.75), 20, 20)
+            p.drawPath(path)
+            tail = QPolygon([QPoint(r.x()+r.width()//3, r.y()+int(r.height()*0.75)),
+                             QPoint(r.x()+r.width()//2, r.bottom()),
+                             QPoint(r.x()+r.width()//2, r.y()+int(r.height()*0.75))])
+            p.drawPolygon(tail)
     def paintEvent(self, e):
         super().paintEvent(e)
         if self.mode == 'crop' and self.start is not None and self.cur is not None and self.pix:
@@ -102,7 +130,7 @@ class Main(QMainWindow):
         tb = QToolBar(); self.addToolBar(tb)
         for label, fn in [('開く', self.open_file), ('◀', lambda: self.move(-1)), ('▶', lambda: self.move(1)),
                           ('回転', self.rotate), ('切り取り', lambda: self.set_mode('crop')),
-                          ('線', lambda: self.set_mode('line')), ('文字', lambda: self.set_mode('text')),
+                          ('線', lambda: self.set_mode('line')), ('文字', lambda: self.set_mode('text')), ('片矢印', lambda: self.set_mode('arrow')), ('両矢印', lambda: self.set_mode('darrow')), ('円', lambda: self.set_mode('ellipse')), ('四角', lambda: self.set_mode('rect')), ('星', lambda: self.set_mode('star')), ('吹き出し', lambda: self.set_mode('balloon')),
                           ('色', self.pick_color), ('線種', self.pick_style), ('太さ', self.pick_width), ('拡大', lambda: self.set_zoom(1.25)), ('縮小', lambda: self.set_zoom(0.8)), ('全体表示', lambda: self.set_zoom(0)), ('保存', self.save), ('名前を付けて保存', self.save_as),
                           ('再生/停止', self.toggle_play), ('動画カット', self.cut_video)]:
             a = QAction(label, self); a.triggered.connect(fn); tb.addAction(a)

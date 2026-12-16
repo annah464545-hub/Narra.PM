@@ -67,31 +67,37 @@ class Canvas(QLabel):
         self.start = None; self.cur = None; self.update()
     def draw_shape(self, p, a, b):
         r = QRect(a, b).normalized()
-        if self.mode == 'line': p.drawLine(a, b)
-        elif self.mode in ('arrow','darrow'):
+        if self.mode == 'line':
             p.drawLine(a, b)
-            for pt, other in [(b, a)] + ([(a, b)] if self.mode == 'darrow' else []):
-                ang = math.atan2(pt.y()-other.y(), pt.x()-other.x()); L = max(15, min(self.pix.width(), self.pix.height())//30)
-                for d in (2.6, -2.6):
-                    p.drawLine(pt, QPoint(int(pt.x()-L*math.cos(ang+d-3.14159+3.14159)), int(pt.y()-L*math.sin(ang+d))) if False else QPoint(int(pt.x()+L*math.cos(ang+3.14159+d-2.6+ (0 if d>0 else 0))), int(pt.y()+L*math.sin(ang+3.14159+d-2.6))) if False else pt)
-                # arrow head
+        elif self.mode in ('arrow', 'darrow'):
+            p.drawLine(a, b)
+            L = max(15, min(self.pix.width(), self.pix.height()) // 30) if self.pix else 20
+            tips = [(b, a)] + ([(a, b)] if self.mode == 'darrow' else [])
+            for pt, other in tips:
+                ang = math.atan2(pt.y() - other.y(), pt.x() - other.x())
                 for sgn in (1, -1):
-                    ha = ang + math.pi + sgn*0.45
-                    p.drawLine(pt, QPoint(int(pt.x()+L*math.cos(ha)), int(pt.y()+L*math.sin(ha))))
-        elif self.mode == 'ellipse': p.drawEllipse(r)
-        elif self.mode == 'rect': p.drawRect(r)
+                    ha = ang + math.pi + sgn * 0.45
+                    p.drawLine(pt, QPoint(int(pt.x() + L * math.cos(ha)), int(pt.y() + L * math.sin(ha))))
+        elif self.mode == 'ellipse':
+            p.drawEllipse(r)
+        elif self.mode == 'rect':
+            p.drawRect(r)
         elif self.mode == 'star':
-            cx, cy = r.center().x(), r.center().y(); R = max(r.width(), r.height())//2; pts = []
+            cx, cy = r.center().x(), r.center().y()
+            R = max(r.width(), r.height()) / 2
+            pts = []
             for i in range(10):
-                rad = R if i % 2 == 0 else R*0.45; ang = -math.pi/2 + i*math.pi/5
-                pts.append(QPoint(int(cx+rad*math.cos(ang)), int(cy+rad*math.sin(ang))))
+                rad = R if i % 2 == 0 else R * 0.45
+                ang = -math.pi / 2 + i * math.pi / 5
+                pts.append(QPoint(int(cx + rad * math.cos(ang)), int(cy + rad * math.sin(ang))))
             p.drawPolygon(QPolygon(pts))
         elif self.mode == 'balloon':
-            path = QPainterPath(); path.addRoundedRect(r.x(), r.y(), r.width(), int(r.height()*0.75), 20, 20)
+            path = QPainterPath()
+            path.addRoundedRect(float(r.x()), float(r.y()), float(r.width()), float(int(r.height() * 0.75)), 20.0, 20.0)
             p.drawPath(path)
-            tail = QPolygon([QPoint(r.x()+r.width()//3, r.y()+int(r.height()*0.75)),
-                             QPoint(r.x()+r.width()//2, r.bottom()),
-                             QPoint(r.x()+r.width()//2, r.y()+int(r.height()*0.75))])
+            tail = QPolygon([QPoint(r.x() + r.width() // 3, r.y() + int(r.height() * 0.75)),
+                             QPoint(r.x() + r.width() // 2, r.bottom()),
+                             QPoint(r.x() + r.width() // 2, r.y() + int(r.height() * 0.75))])
             p.drawPolygon(tail)
     def paintEvent(self, e):
         super().paintEvent(e)
@@ -103,14 +109,15 @@ class Canvas(QLabel):
                 r = QRect(int(ox+self.start.x()*sx), int(oy+self.start.y()*sy),
                           int((self.cur.x()-self.start.x())*sx), int((self.cur.y()-self.start.y())*sy)).normalized()
                 p = QPainter(self); p.setPen(QPen(QColor('#1953E3'), 2)); p.drawRect(r); p.end()
-        elif self.mode == 'line' and self.start is not None and self.cur is not None and self.pix:
+        elif self.mode in ('line','arrow','darrow','ellipse','rect','star','balloon') and self.start is not None and self.cur is not None and self.pix:
             pm = self.pixmap()
             if pm:
                 ox = (self.width()-pm.width())//2; oy = (self.height()-pm.height())//2
                 sx = pm.width()/self.pix.width(); sy = pm.height()/self.pix.height()
-                p = QPainter(self); p.setPen(QPen(self.pen_color, 2))
-                p.drawLine(int(ox+self.start.x()*sx), int(oy+self.start.y()*sy),
-                           int(ox+self.cur.x()*sx), int(oy+self.cur.y()*sy)); p.end()
+                p = QPainter(self); p.setPen(QPen(self.pen_color, max(1, self.pen_w), self.pen_style))
+                a = QPoint(int(ox+self.start.x()*sx), int(oy+self.start.y()*sy))
+                b = QPoint(int(ox+self.cur.x()*sx), int(oy+self.cur.y()*sy))
+                self.draw_shape(p, a, b); p.end()
 
 class Main(QMainWindow):
     def __init__(self):

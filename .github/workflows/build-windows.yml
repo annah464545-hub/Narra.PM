@@ -8,15 +8,21 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - id: ver
+        shell: pwsh
+        run: |
+          $m = Select-String -Path app.py -Pattern "VERSION = '([^']+)'"
+          $v = $m.Matches[0].Groups[1].Value
+          "version=$v" >> $env:GITHUB_OUTPUT
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - run: pip install -r requirements.txt pyinstaller
       - run: pyinstaller --noconfirm --clean --windowed --name "Narra.PM" app.py
       - shell: pwsh
-        run: Compress-Archive -Path "dist/Narra.PM" -DestinationPath "Narra.PM-v0.1.0.zip"
+        run: Compress-Archive -Path "dist/Narra.PM" -DestinationPath "Narra.PM-v${{ steps.ver.outputs.version }}.zip"
       - uses: actions/upload-artifact@v4
         with:
-          name: Narra.PM-v0.1.0
-          path: Narra.PM-v0.1.0.zip
+          name: Narra.PM-v${{ steps.ver.outputs.version }}
+          path: Narra.PM-v${{ steps.ver.outputs.version }}.zip
           retention-days: 2

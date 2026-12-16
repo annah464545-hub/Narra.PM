@@ -228,7 +228,7 @@ class Main(QMainWindow):
         lay.addWidget(self.canvas, 1); lay.addWidget(self.video, 1); lay.addWidget(self.seek)
         self.setCentralWidget(central)
         tb = QToolBar(); self.addToolBar(tb)
-        for label, fn in [('開く', self.open_file), ('◀', lambda: self.move(-1)), ('▶', lambda: self.move(1)),
+        for label, fn in [('開く', self.open_file), ('貼り付け', self.paste_clipboard), ('◀', lambda: self.move(-1)), ('▶', lambda: self.move(1)),
                           ('回転', self.rotate), ('戻す', self.undo), ('切り取り', lambda: self.set_mode('crop')),
                           ('線', lambda: self.set_mode('line')), ('文字', lambda: self.set_mode('text')), ('片矢印', lambda: self.set_mode('arrow')), ('両矢印', lambda: self.set_mode('darrow')), ('円', lambda: self.set_mode('ellipse')), ('四角', lambda: self.set_mode('rect')), ('星', lambda: self.set_mode('star')), ('吹き出し', lambda: self.set_mode('balloon')),
                           ('色', self.pick_color), ('線種', self.pick_style), ('太さ', self.pick_width), ('拡大', lambda: self.set_zoom(1.25)), ('縮小', lambda: self.set_zoom(0.8)), ('全体表示', lambda: self.set_zoom(0)), ('保存', self.save), ('名前を付けて保存', self.save_as),
@@ -419,8 +419,17 @@ class Main(QMainWindow):
             QMessageBox.information(self, '完了', '動画を保存しました')
         else:
             QMessageBox.warning(self, 'エラー', r.stderr.decode(errors='ignore')[-500:])
+    def paste_clipboard(self):
+        img = QApplication.clipboard().image()
+        if img.isNull():
+            self.statusBar().showMessage('クリップボードに画像がありません'); return
+        self.player.stop(); self.canvas.show(); self.video.hide(); self.seek.hide()
+        self.current = None; self.undo_stack = []
+        self.canvas.set_pix(QPixmap.fromImage(img)); self.dirty = True
+        self.setWindowTitle(f'Narra.Photo&Movie v{VERSION} - 貼り付け画像')
     def keyPressEvent(self, e):
-        if e.key() == Qt.Key.Key_Left: self.move(-1)
+        if e.modifiers() & Qt.KeyboardModifier.ControlModifier and e.key() == Qt.Key.Key_V: self.paste_clipboard()
+        elif e.key() == Qt.Key.Key_Left: self.move(-1)
         elif e.key() == Qt.Key.Key_Right: self.move(1)
         elif e.key() == Qt.Key.Key_Space: self.toggle_play()
         else: super().keyPressEvent(e)

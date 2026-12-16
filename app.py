@@ -129,20 +129,20 @@ class Canvas(QLabel):
     def ask_angle(self, title, initial):
         dlg = QDialog(self); dlg.setWindowTitle(title)
         lay = QVBoxLayout(dlg)
-        row = QHBoxLayout(); slider = QSlider(Qt.Orientation.Horizontal); slider.setRange(-180, 180); slider.setValue(initial)
-        spin = QSpinBox(); spin.setRange(-180, 180); spin.setValue(initial); spin.setSuffix(' 度')
+        row = QHBoxLayout(); slider = QSlider(Qt.Orientation.Horizontal); slider.setRange(-180, 180); slider.setValue(-initial)
+        spin = QSpinBox(); spin.setRange(-180, 180); spin.setValue(-initial); spin.setSuffix(' 度')
         row.addWidget(slider, 1); row.addWidget(spin); lay.addLayout(row)
         btns = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         lay.addWidget(btns)
         def sync(v):
             slider.blockSignals(True); spin.blockSignals(True); slider.setValue(v); spin.setValue(v)
             slider.blockSignals(False); spin.blockSignals(False)
-            self.preview_angle = v; self.update()
+            self.preview_angle = -v; self.update()
         slider.valueChanged.connect(sync); spin.valueChanged.connect(sync)
         btns.accepted.connect(dlg.accept); btns.rejected.connect(dlg.reject)
         self.preview_angle = initial; self.update()
         ok = dlg.exec() == QDialog.DialogCode.Accepted
-        val = spin.value()
+        val = -spin.value()
         if self.pending_text:  # フロート文字は残し、プレビュー角度だけ戻す
             self.preview_angle = self.pending_text[2]
         else:
@@ -280,7 +280,7 @@ class Main(QMainWindow):
             cl = QVBoxLayout(ctl)
             for label, lo, hi, val, suffix, fn in [
                 ('大きさ', 8, 500, c.text_size, ' px', lambda v: self._float_text(size=v)),
-                ('角度', -180, 180, c.text_angle, ' 度', lambda v: self._float_text(angle=v))]:
+                ('角度', -180, 180, -c.text_angle, ' 度', lambda v: self._float_text(angle=-v))]:
                 row = QHBoxLayout(); sl = QSlider(Qt.Orientation.Horizontal); sl.setRange(lo, hi); sl.setValue(val)
                 sp = QSpinBox(); sp.setRange(lo, hi); sp.setValue(val); sp.setSuffix(suffix)
                 sl.valueChanged.connect(sp.setValue); sp.valueChanged.connect(sl.setValue); sp.valueChanged.connect(fn)

@@ -119,7 +119,7 @@ class Canvas(QLabel):
         p.setPen(self.pen_color); p.setFont(QFont('Yu Gothic UI', size, QFont.Weight.Bold))
         p.translate(at.x(), at.y()); p.rotate(angle)
         diag = self.pix.width() + self.pix.height()
-        p.drawText(QRect(0, 0, diag, diag), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop, text)
+        [p.drawText(0, int((i+1)*p.font().pointSize()*1.15), line) for i, line in enumerate(text.splitlines())]
         p.end(); self.pending_text = None; self.preview_text = None; self.preview_angle = None; self.mode = None
         self.win.set_image_pix(pix); self.win.refresh_cursor()
     def cancel_text(self):
@@ -209,7 +209,7 @@ class Canvas(QLabel):
                 p.setPen(self.pen_color); p.setFont(QFont('Yu Gothic UI', max(1, round(size*sx)), QFont.Weight.Bold))
                 p.translate(int(ox+self.start.x()*sx), int(oy+self.start.y()*sy)); p.rotate(self.preview_angle or 0)
                 diag = int((self.pix.width() + self.pix.height()) * sx)
-                p.drawText(QRect(0, 0, diag, diag), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop, text)
+                [p.drawText(0, int((i+1)*p.font().pointSize()*1.15), line) for i, line in enumerate(text.splitlines())]
         p.end()
 
 class Main(QMainWindow):
@@ -262,11 +262,8 @@ class Main(QMainWindow):
             dlg = QDialog(self); dlg.setWindowTitle('文字を作成')
             lay = QVBoxLayout(dlg); edit = QPlainTextEdit(); edit.setPlaceholderText('文字を入力（複数行可）')
             lay.addWidget(edit)
-            row = QHBoxLayout(); size_spin = QSpinBox(); size_spin.setRange(8, 500)
-            size_spin.setValue(self.canvas.text_size or 48); size_spin.setSuffix(' px')
-            angle_spin = QSpinBox(); angle_spin.setRange(-180, 180); angle_spin.setValue(self.canvas.text_angle); angle_spin.setSuffix(' 度')
-            row.addWidget(_QL('大きさ')); row.addWidget(size_spin); row.addWidget(_QL('角度')); row.addWidget(angle_spin)
-            lay.addLayout(row)
+            size_spin = type('S',(),{'value':lambda self: self._v})(); size_spin._v = self.canvas.text_size or 48
+            angle_spin = type('S',(),{'value':lambda self: self._v})(); angle_spin._v = self.canvas.text_angle
             btns = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
             btns.accepted.connect(dlg.accept); btns.rejected.connect(dlg.reject); lay.addWidget(btns)
             if dlg.exec() != QDialog.DialogCode.Accepted or not edit.toPlainText().strip():

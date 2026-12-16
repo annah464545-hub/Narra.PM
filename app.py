@@ -4,7 +4,7 @@ from pathlib import Path
 from PyQt6.QtCore import Qt, QRect, QPoint, QUrl, QFileInfo
 from PyQt6.QtGui import QPixmap, QPainter, QPen, QColor, QFont, QImage, QImageReader, QTransform, QAction, QPolygon, QPainterPath
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QToolBar,
-    QMessageBox, QInputDialog, QColorDialog, QSlider, QWidget, QVBoxLayout, QHBoxLayout, QPushButton)
+    QMessageBox, QInputDialog, QColorDialog, QSlider, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QDialog, QSpinBox, QDialogButtonBox)
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
@@ -27,7 +27,7 @@ class Canvas(QLabel):
         self.pix = None; self.pm = None; self.mode = None; self.start = None; self.cur = None
         self.pen_color = QColor('#ff0000'); self.pen_w = 3; self.pen_style = Qt.PenStyle.SolidLine; self.zoom = 1.0
         self.pan = QPoint(0, 0); self._pan_from = None; self.shape_angle = 0
-        self.text_size = None; self.text_angle = 0
+        self.text_size = None; self.text_angle = 0; self.preview_angle = None; self.preview_text = None
     def set_pix(self, pix):
         self.pix = pix; self.update_view()
     def update_view(self):
@@ -75,7 +75,7 @@ class Canvas(QLabel):
         elif self.mode in ('line','arrow','darrow','ellipse','rect','star','balloon'):
             angle = 0
             if self.mode in ('ellipse','rect','star','balloon'):
-                angle, ok = QInputDialog.getInt(self, '図形の角度', '角度（度、時計回り）', self.shape_angle, -180, 180)
+                self.cur = end; angle, ok = self.ask_angle('図形の角度', self.shape_angle)
                 if not ok:  # キャンセルしたら描かない
                     self.start = None; self.cur = None; self.update(); return
                 self.shape_angle = angle
@@ -95,7 +95,7 @@ class Canvas(QLabel):
                 if not ok2:  # キャンセルしたら描かない
                     self.start = None; self.cur = None; self.update(); return
                 self.text_size = size
-                angle, ok3 = QInputDialog.getInt(self, '文字の角度', '角度（度、時計回り）', self.text_angle, -180, 180)
+                self.preview_text = (text, size); angle, ok3 = self.ask_angle('文字の角度', self.text_angle)
                 if not ok3:
                     self.start = None; self.cur = None; self.update(); return
                 self.text_angle = angle
@@ -103,6 +103,24 @@ class Canvas(QLabel):
                 p.setPen(self.pen_color); p.setFont(QFont('Yu Gothic UI', size, QFont.Weight.Bold))
                 p.translate(self.start.x(), self.start.y()); p.rotate(angle); p.drawText(0, 0, text); p.end(); self.win.set_image_pix(pix)
         self.start = None; self.cur = None; self.update()
+    def ask_angle(self, title, initial):
+        dlg = QDialog(self); dlg.setWindowTitle(title)
+        lay = QVBoxLayout(dlg)
+        row = QHBoxLayout(); slider = QSlider(Qt.Orientation.Horizontal); slider.setRange(-180, 180); slider.setValue(initial)
+        spin = QSpinBox(); spin.setRange(-180, 180); spin.setValue(initial); spin.setSuffix(' 度')
+        row.addWidget(slider, 1); row.addWidget(spin); lay.addLayout(row)
+        btns = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        lay.addWidget(btns)
+        def sync(v):
+            slider.blockSignals(True); spin.blockSignals(True); slider.setValue(v); spin.setValue(v)
+            slider.blockSignals(False); spin.blockSignals(False)
+            self.preview_angle = v; self.update()
+        slider.valueChanged.connect(sync); spin.valueChanged.connect(sync)
+        btns.accepted.connect(dlg.accept); btns.rejected.connect(dlg.reject)
+        self.preview_angle = initial; self.update()
+        ok = dlg.exec() == QDialog.DialogCode.Accepted
+        val = spin.value(); self.preview_angle = None; self.preview_text = None; self.update()
+        return val, ok
     def head_len(self):
         return max(15, min(self.pix.width(), self.pix.height()) // 30) if self.pix else 20
     def draw_shape(self, p, a, b, head):
@@ -152,7 +170,16 @@ class Canvas(QLabel):
                 else:
                     pen = QPen(self.pen_color, max(1, round(self.eff_width()*sx)), self.pen_style)
                     pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
+                    if self.preview_angle:
+                        c = QRect(a, b).normalized().center()
+                        p.translate(c.x(), c.y()); p.rotate(self.preview_angle); p.translate(-c.x(), -c.y())
                     self.draw_shape(p, a, b, max(8, round(self.head_len()*sx)))
+            if self.preview_text and self.start is not None and self.pix:
+                sx = self.pm.width()/self.pix.width(); sy = self.pm.height()/self.pix.height()
+                ox, oy = self._origin()
+                text, size = self.preview_text
+                p.setPen(self.pen_color); p.setFont(QFont('Yu Gothic UI', max(8, int(size*sx)), QFont.Weight.Bold))
+                p.translate(int(ox+self.start.x()*sx), int(oy+self.start.y()*sy)); p.rotate(self.preview_angle or 0); p.drawText(0, 0, text)
         p.end()
 
 class Main(QMainWindow):

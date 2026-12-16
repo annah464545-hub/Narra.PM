@@ -55,8 +55,8 @@ class Canvas(QLabel):
                 self.win.set_image_pix(self.pix.copy(r))
         elif self.mode == 'line':
             pix = QPixmap(self.pix); p = QPainter(pix)
-            w = max(3, min(self.pix.width(), self.pix.height()) // 300)
-            p.setPen(QPen(self.pen_color, w)); p.drawLine(self.start, end); p.end()
+            w = max(1, int(self.pen_w * max(1, min(self.pix.width(), self.pix.height()) // 1000)))
+            p.setPen(QPen(self.pen_color, w, self.pen_style)); p.drawLine(self.start, end); p.end()
             self.win.set_image_pix(pix)
         elif self.mode == 'text':
             text, ok = QInputDialog.getText(self, 'テキスト', '文字を入力')

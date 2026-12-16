@@ -79,9 +79,13 @@ class Canvas(QLabel):
         elif self.mode == 'text':
             text, ok = QInputDialog.getText(self, 'テキスト', '文字を入力')
             if ok and text:
+                size, ok2 = QInputDialog.getInt(self, '文字の大きさ', '大きさ(px)', max(32, min(self.pix.width(), self.pix.height()) // 25), 8, 500)
+                if not ok2: size = 32
+                angle, ok3 = QInputDialog.getInt(self, '文字の角度', '角度（度、時計回り）', 0, -180, 180)
+                if not ok3: angle = 0
                 pix = QPixmap(self.pix); p = QPainter(pix)
-                p.setPen(self.pen_color); p.setFont(QFont('Yu Gothic UI', max(32, min(self.pix.width(), self.pix.height()) // 25), QFont.Weight.Bold))
-                p.drawText(self.start, text); p.end(); self.win.set_image_pix(pix)
+                p.setPen(self.pen_color); p.setFont(QFont('Yu Gothic UI', size, QFont.Weight.Bold))
+                p.translate(self.start); p.rotate(angle); p.drawText(0, 0, text); p.end(); self.win.set_image_pix(pix)
         self.start = None; self.cur = None; self.update()
     def head_len(self):
         return max(15, min(self.pix.width(), self.pix.height()) // 30) if self.pix else 20

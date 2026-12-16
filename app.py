@@ -1,5 +1,5 @@
 """Narra.Photo&Movie (Narra.PM) - simple photo/movie viewer & light editor."""
-import os, shutil, subprocess, sys
+import math, os, shutil, subprocess, sys
 from pathlib import Path
 from PyQt6.QtCore import Qt, QRect, QPoint, QUrl
 from PyQt6.QtGui import QPixmap, QPainter, QPen, QColor, QFont, QImage, QImageReader, QTransform, QAction, QPolygon, QPainterPath

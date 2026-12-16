@@ -27,7 +27,7 @@ class Canvas(QLabel):
         self.pix = None; self.pm = None; self.mode = None; self.start = None; self.cur = None
         self.pen_color = QColor('#ff0000'); self.pen_w = 3; self.pen_style = Qt.PenStyle.SolidLine; self.zoom = 1.0
         self.pan = QPoint(0, 0); self._pan_from = None; self.shape_angle = 0
-        self.text_size = None; self.text_angle = 0; self.preview_angle = None; self.preview_text = None; self.pending_text = None; self.mouse_img = None
+        self.text_size = None; self.text_angle = 0; self.preview_angle = None; self.preview_text = None; self.pending_text = None; self.mouse_img = None; self.text_pos = None; self._text_drag = None
     def set_pix(self, pix):
         self.pix = pix; self.update_view()
     def update_view(self):
@@ -53,28 +53,24 @@ class Canvas(QLabel):
         return QPoint(int(x), int(y))
     def mousePressEvent(self, e):
         if self.pending_text and self.pix:
-            text, size, angle = self.pending_text
-            at = self._to_img(e.position().toPoint())
-            pix = QPixmap(self.pix); p = QPainter(pix)
-            p.setPen(self.pen_color); p.setFont(QFont('Yu Gothic UI', size, QFont.Weight.Bold))
-            p.translate(at.x(), at.y()); p.rotate(angle)
-            p.drawText(QRect(0, 0, self.pix.width(), self.pix.height()), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop, text)
-            p.end(); self.pending_text = None; self.preview_text = None; self.mode = None
-            self.win.set_image_pix(pix); self.win.refresh_cursor(); return
+            self._text_drag = (self._to_img(e.position().toPoint()), QPoint(self.text_pos)); return
         if self.mode and self.pix:
             self.start = self._to_img(e.position().toPoint()); self.cur = self.start
         elif self.pix and self.zoom > 1.0:
             self._pan_from = (e.position().toPoint(), QPoint(self.pan))
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
     def mouseMoveEvent(self, e):
-        if self.pending_text:
-            self.mouse_img = self._to_img(e.position().toPoint()); self.start = self.mouse_img; self.update(); return
+        if self.pending_text and self._text_drag:
+            at, pos0 = self._text_drag
+            self.text_pos = pos0 + (self._to_img(e.position().toPoint()) - at); self.start = self.text_pos; self.update(); return
         if self.mode and self.start is not None:
             self.cur = self._to_img(e.position().toPoint()); self.update()
         elif self._pan_from is not None:
             pos, pan0 = self._pan_from
             self.pan = pan0 + (e.position().toPoint() - pos); self._clamp_pan(); self.update()
     def mouseReleaseEvent(self, e):
+        if self._text_drag is not None:
+            self._text_drag = None; return
         if self._pan_from is not None:
             self._pan_from = None; self.win.refresh_cursor(); return
         if not (self.mode and self.start is not None and self.pix): return
@@ -114,6 +110,15 @@ class Canvas(QLabel):
                 p.setPen(self.pen_color); p.setFont(QFont('Yu Gothic UI', size, QFont.Weight.Bold))
                 p.translate(self.start.x(), self.start.y()); p.rotate(angle); p.drawText(0, 0, text); p.end(); self.win.set_image_pix(pix)
         self.start = None; self.cur = None; self.update()
+    def confirm_text(self):
+        if not self.pending_text or not self.pix: return
+        text, size, angle = self.pending_text; at = self.text_pos
+        pix = QPixmap(self.pix); p = QPainter(pix)
+        p.setPen(self.pen_color); p.setFont(QFont('Yu Gothic UI', size, QFont.Weight.Bold))
+        p.translate(at.x(), at.y()); p.rotate(angle)
+        p.drawText(QRect(0, 0, self.pix.width(), self.pix.height()), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop, text)
+        p.end(); self.pending_text = None; self.preview_text = None; self.preview_angle = None; self.mode = None
+        self.win.set_image_pix(pix); self.win.refresh_cursor()
     def ask_angle(self, title, initial):
         dlg = QDialog(self); dlg.setWindowTitle(title)
         lay = QVBoxLayout(dlg)
@@ -130,7 +135,7 @@ class Canvas(QLabel):
         btns.accepted.connect(dlg.accept); btns.rejected.connect(dlg.reject)
         self.preview_angle = initial; self.update()
         ok = dlg.exec() == QDialog.DialogCode.Accepted
-        val = spin.value(); self.preview_angle = None; self.preview_text = None; self.pending_text = None; self.mouse_img = None; self.update()
+        val = spin.value(); self.preview_angle = None; self.preview_text = None; self.pending_text = None; self.mouse_img = None; self.text_pos = None; self._text_drag = None; self.update()
         return val, ok
     def head_len(self):
         return max(15, min(self.pix.width(), self.pix.height()) // 30) if self.pix else 20
@@ -251,11 +256,32 @@ class Main(QMainWindow):
             self.canvas.preview_text = (edit.toPlainText(), size_spin.value())
             self.canvas.preview_angle = angle_spin.value()
             self.canvas.mode = 'text'; self.refresh_cursor()
-            self.statusBar().showMessage('置きたい位置をクリックしてください')
+            c = self.canvas
+            c.text_pos = QPoint(c.pix.width()//3, c.pix.height()//3) if c.pix else QPoint(100, 100)
+            c.start = c.text_pos; c.update()
+            ctl = QDialog(self); ctl.setWindowTitle('文字の調整'); ctl.setModal(False)
+            cl = QVBoxLayout(ctl)
+            for label, lo, hi, val, suffix, fn in [
+                ('大きさ', 8, 500, c.text_size, ' px', lambda v: self._float_text(size=v)),
+                ('角度', -180, 180, c.text_angle, ' 度', lambda v: self._float_text(angle=v))]:
+                row = QHBoxLayout(); sl = QSlider(Qt.Orientation.Horizontal); sl.setRange(lo, hi); sl.setValue(val)
+                sp = QSpinBox(); sp.setRange(lo, hi); sp.setValue(val); sp.setSuffix(suffix)
+                sl.valueChanged.connect(sp.setValue); sp.valueChanged.connect(sl.setValue); sp.valueChanged.connect(fn)
+                row.addWidget(_QL(label)); row.addWidget(sl, 1); row.addWidget(sp); cl.addLayout(row)
+            ok_btn = QPushButton('この位置で確定'); ok_btn.clicked.connect(lambda: (c.confirm_text(), ctl.close()))
+            cl.addWidget(ok_btn); ctl.show(); self._text_ctl = ctl
+            self.statusBar().showMessage('ドラッグで移動し、大きさ・角度を調整して確定してください')
             return
         self.canvas.mode = None if self.canvas.mode == m else m
         self.refresh_cursor()
         self.statusBar().showMessage(f'モード: {self.canvas.mode or "なし"}')
+    def _float_text(self, size=None, angle=None):
+        c = self.canvas
+        if not c.pending_text: return
+        text, s0, a0 = c.pending_text
+        if size is not None: s0 = size; c.text_size = size
+        if angle is not None: a0 = angle; c.text_angle = angle
+        c.pending_text = (text, s0, a0); c.preview_text = (text, s0); c.preview_angle = a0; c.update()
     def pick_style(self):
         items = ['実線','破線','点線','一点鎖線']
         cur = [Qt.PenStyle.SolidLine, Qt.PenStyle.DashLine, Qt.PenStyle.DotLine, Qt.PenStyle.DashDotLine].index(self.canvas.pen_style)

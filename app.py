@@ -26,7 +26,8 @@ class Canvas(QLabel):
         self.setStyleSheet('background:#111;color:#fff')
         self.pix = None; self.pm = None; self.mode = None; self.start = None; self.cur = None
         self.pen_color = QColor('#ff0000'); self.pen_w = 3; self.pen_style = Qt.PenStyle.SolidLine; self.zoom = 1.0
-        self.pan = QPoint(0, 0); self._pan_from = None
+        self.pan = QPoint(0, 0); self._pan_from = None; self.shape_angle = 0
+        self.text_size = None; self.text_angle = 0
     def set_pix(self, pix):
         self.pix = pix; self.update_view()
     def update_view(self):
@@ -72,20 +73,35 @@ class Canvas(QLabel):
             if r.width() > 5 and r.height() > 5:
                 self.win.set_image_pix(self.pix.copy(r))
         elif self.mode in ('line','arrow','darrow','ellipse','rect','star','balloon'):
+            angle = 0
+            if self.mode in ('ellipse','rect','star','balloon'):
+                angle, ok = QInputDialog.getInt(self, '図形の角度', '角度（度、時計回り）', self.shape_angle, -180, 180)
+                if not ok:  # キャンセルしたら描かない
+                    self.start = None; self.cur = None; self.update(); return
+                self.shape_angle = angle
             pix = QPixmap(self.pix); p = QPainter(pix)
             pen = QPen(self.pen_color, self.eff_width(), self.pen_style); pen.setCapStyle(Qt.PenCapStyle.RoundCap)
-            p.setPen(pen); self.draw_shape(p, self.start, end, self.head_len()); p.end()
+            p.setPen(pen)
+            if angle:
+                c = QRect(self.start, end).normalized().center()
+                p.translate(c.x(), c.y()); p.rotate(angle); p.translate(-c.x(), -c.y())
+            self.draw_shape(p, self.start, end, self.head_len()); p.end()
             self.win.set_image_pix(pix)
         elif self.mode == 'text':
             text, ok = QInputDialog.getText(self, 'テキスト', '文字を入力')
             if ok and text:
-                size, ok2 = QInputDialog.getInt(self, '文字の大きさ', '大きさ(px)', max(32, min(self.pix.width(), self.pix.height()) // 25), 8, 500)
-                if not ok2: size = 32
-                angle, ok3 = QInputDialog.getInt(self, '文字の角度', '角度（度、時計回り）', 0, -180, 180)
-                if not ok3: angle = 0
+                default_size = self.text_size or max(32, min(500, min(self.pix.width(), self.pix.height()) // 25))
+                size, ok2 = QInputDialog.getInt(self, '文字の大きさ', '大きさ(px)', default_size, 8, 500)
+                if not ok2:  # キャンセルしたら描かない
+                    self.start = None; self.cur = None; self.update(); return
+                self.text_size = size
+                angle, ok3 = QInputDialog.getInt(self, '文字の角度', '角度（度、時計回り）', self.text_angle, -180, 180)
+                if not ok3:
+                    self.start = None; self.cur = None; self.update(); return
+                self.text_angle = angle
                 pix = QPixmap(self.pix); p = QPainter(pix)
                 p.setPen(self.pen_color); p.setFont(QFont('Yu Gothic UI', size, QFont.Weight.Bold))
-                p.translate(self.start); p.rotate(angle); p.drawText(0, 0, text); p.end(); self.win.set_image_pix(pix)
+                p.translate(self.start.x(), self.start.y()); p.rotate(angle); p.drawText(0, 0, text); p.end(); self.win.set_image_pix(pix)
         self.start = None; self.cur = None; self.update()
     def head_len(self):
         return max(15, min(self.pix.width(), self.pix.height()) // 30) if self.pix else 20

@@ -350,18 +350,21 @@ class Main(QMainWindow):
         if self.files and 0 <= self.idx + d < len(self.files) and self.confirm_discard():
             self.idx += d; self.show_file(self.files[self.idx])
     def set_image_pix(self, pix):
-        if self.canvas.pix: self.undo_stack.append(QPixmap(self.canvas.pix))
+        if self.canvas.pix:
+            self.undo_stack.append((QPixmap(self.canvas.pix), self.dirty))
+            del self.undo_stack[:-20]  # 戻せるのは直近20回まで（メモリ対策）
         self.canvas.set_pix(pix); self.dirty = True
     def undo(self):
         if self.undo_stack:
-            self.canvas.set_pix(self.undo_stack.pop()); self.dirty = True
+            pix, was_dirty = self.undo_stack.pop()
+            self.canvas.set_pix(pix); self.dirty = was_dirty
     def rotate(self):
         if self.canvas.pix:
             self.set_image_pix(self.canvas.pix.transformed(QTransform().rotate(90), Qt.TransformationMode.SmoothTransformation))
     def save(self):
         if self.current and self.canvas.pix and self.current.suffix.lower() in IMG:
             if self.canvas.pix.save(str(self.current)):
-                self.dirty = False; self.statusBar().showMessage('保存しました')
+                self.dirty = False; self.undo_stack = [(px, True) for px, _ in self.undo_stack]; self.statusBar().showMessage('保存しました')
             else:
                 QMessageBox.warning(self, 'エラー',
                     'この形式では上書き保存できませんでした。「名前を付けて保存」でPNGかJPEGを選んでください。')
@@ -371,7 +374,7 @@ class Main(QMainWindow):
         if path:
             if not Path(path).suffix: path += '.png'
             if self.canvas.pix.save(path):
-                self.dirty = False; self.statusBar().showMessage('保存しました')
+                self.dirty = False; self.undo_stack = [(px, True) for px, _ in self.undo_stack]; self.statusBar().showMessage('保存しました')
             else:
                 QMessageBox.warning(self, 'エラー', '保存できませんでした')
     def toggle_play(self):
@@ -423,10 +426,16 @@ class Main(QMainWindow):
         img = QApplication.clipboard().image()
         if img.isNull():
             self.statusBar().showMessage('クリップボードに画像がありません'); return
+        if not self.confirm_discard(): return
+        if self.canvas.pending_text:
+            self.canvas.cancel_text()
+            if getattr(self, '_text_ctl', None): self._text_ctl.accept()
         self.player.stop(); self.canvas.show(); self.video.hide(); self.seek.hide()
-        self.current = None; self.undo_stack = []
-        self.canvas.set_pix(QPixmap.fromImage(img)); self.dirty = True
+        self.current = None; self.files = []; self.idx = -1; self.undo_stack = []
+        self.canvas.mode = None; self.canvas.zoom = 1.0; self.canvas.pan = QPoint(0, 0)
+        self.canvas.set_pix(QPixmap.fromImage(img)); self.dirty = True; self.refresh_cursor()
         self.setWindowTitle(f'Narra.Photo&Movie v{VERSION} - 貼り付け画像')
+        self.statusBar().showMessage('貼り付けました。保存は「名前を付けて保存」からどうぞ')
     def keyPressEvent(self, e):
         if e.modifiers() & Qt.KeyboardModifier.ControlModifier and e.key() == Qt.Key.Key_V: self.paste_clipboard()
         elif e.key() == Qt.Key.Key_Left: self.move(-1)

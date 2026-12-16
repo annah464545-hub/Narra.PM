@@ -215,7 +215,7 @@ class Canvas(QLabel):
 class Main(QMainWindow):
     def __init__(self):
         super().__init__(); self.setWindowTitle(f'Narra.Photo&Movie v{VERSION}'); self.resize(1100, 750)
-        self.files = []; self.idx = -1; self.current = None; self.dirty = False
+        self.files = []; self.idx = -1; self.current = None; self.dirty = False; self.undo_stack = []
         self.canvas = Canvas(self)
         self.video = QVideoWidget(); self.video.hide()
         self.player = QMediaPlayer(); self.audio = QAudioOutput(); self.player.setAudioOutput(self.audio)
@@ -229,7 +229,7 @@ class Main(QMainWindow):
         self.setCentralWidget(central)
         tb = QToolBar(); self.addToolBar(tb)
         for label, fn in [('開く', self.open_file), ('◀', lambda: self.move(-1)), ('▶', lambda: self.move(1)),
-                          ('回転', self.rotate), ('切り取り', lambda: self.set_mode('crop')),
+                          ('回転', self.rotate), ('戻す', self.undo), ('切り取り', lambda: self.set_mode('crop')),
                           ('線', lambda: self.set_mode('line')), ('文字', lambda: self.set_mode('text')), ('片矢印', lambda: self.set_mode('arrow')), ('両矢印', lambda: self.set_mode('darrow')), ('円', lambda: self.set_mode('ellipse')), ('四角', lambda: self.set_mode('rect')), ('星', lambda: self.set_mode('star')), ('吹き出し', lambda: self.set_mode('balloon')),
                           ('色', self.pick_color), ('線種', self.pick_style), ('太さ', self.pick_width), ('拡大', lambda: self.set_zoom(1.25)), ('縮小', lambda: self.set_zoom(0.8)), ('全体表示', lambda: self.set_zoom(0)), ('保存', self.save), ('名前を付けて保存', self.save_as),
                           ('再生/停止', self.toggle_play), ('動画カット', self.cut_video)]:
@@ -344,13 +344,17 @@ class Main(QMainWindow):
             reader = QImageReader(str(path)); reader.setAutoTransform(True)
             pix = QPixmap.fromImage(reader.read())
             if pix.isNull(): QMessageBox.warning(self, 'エラー', '画像を開けませんでした'); return
-            self.canvas.zoom = 1.0; self.canvas.pan = QPoint(0, 0); self.refresh_cursor()
+            self.canvas.zoom = 1.0; self.canvas.pan = QPoint(0, 0); self.undo_stack = []; self.refresh_cursor()
             self.canvas.set_pix(pix)
     def move(self, d):
         if self.files and 0 <= self.idx + d < len(self.files) and self.confirm_discard():
             self.idx += d; self.show_file(self.files[self.idx])
     def set_image_pix(self, pix):
+        if self.canvas.pix: self.undo_stack.append(QPixmap(self.canvas.pix))
         self.canvas.set_pix(pix); self.dirty = True
+    def undo(self):
+        if self.undo_stack:
+            self.canvas.set_pix(self.undo_stack.pop()); self.dirty = True
     def rotate(self):
         if self.canvas.pix:
             self.set_image_pix(self.canvas.pix.transformed(QTransform().rotate(90), Qt.TransformationMode.SmoothTransformation))

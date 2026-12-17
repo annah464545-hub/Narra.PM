@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.1'
+VERSION = '0.1.2'
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff'}
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
 
@@ -96,7 +96,7 @@ class Canvas(QLabel):
                 p.translate(c.x(), c.y()); p.rotate(angle); p.translate(-c.x(), -c.y())
             self.draw_shape(p, self.start, end, self.head_len()); p.end()
             self.last_draw = (QPixmap(self.pix), QPoint(self.start), QPoint(end), self.mode, angle, QColor(self.pen_color), self.pen_style)
-            self.win.set_image_pix(pix)
+            self.win.set_image_pix(pix, keep_last=True)
         elif self.mode == 'text':
             text, ok = QInputDialog.getText(self, 'テキスト', '文字を入力')
             if ok and text:
@@ -324,21 +324,21 @@ class Main(QMainWindow):
         row.addWidget(slider, 1); row.addWidget(spin); lay.addLayout(row)
         btns = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         lay.addWidget(btns); btns.accepted.connect(dlg.accept); btns.rejected.connect(dlg.reject)
-        orig_w = self.canvas.pen_w
+        orig_w = self.canvas.pen_w; orig_dirty = self.dirty
         def apply_w(v):
             self.canvas.pen_w = v
             c = self.canvas
-            if c.last_draw:
+            if c.last_draw and c.pix and c.last_draw[0].size() == c.pix.size():
                 base, a, b, mode, angle, color, style = c.last_draw
                 pix = QPixmap(base); p = QPainter(pix)
                 pen = QPen(color, c.eff_width(), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
                 if angle:
                     ctr = QRect(a, b).normalized().center(); p.translate(ctr.x(), ctr.y()); p.rotate(angle); p.translate(-ctr.x(), -ctr.y())
                 old_mode = c.mode; c.mode = mode; c.draw_shape(p, a, b, c.head_len()); c.mode = old_mode; p.end()
-                c.set_pix(pix)
+                c.set_pix(pix); self.dirty = True
         slider.valueChanged.connect(spin.setValue); spin.valueChanged.connect(slider.setValue); spin.valueChanged.connect(apply_w)
         if dlg.exec() != QDialog.DialogCode.Accepted:
-            apply_w(orig_w)
+            apply_w(orig_w); self.dirty = orig_dirty
     def set_zoom(self, f):
         self.canvas.zoom = 1.0 if f == 0 else max(0.1, min(8.0, self.canvas.zoom * f))
         if self.canvas.zoom <= 1.0: self.canvas.pan = QPoint(0, 0)
@@ -371,12 +371,14 @@ class Main(QMainWindow):
             reader = QImageReader(str(path)); reader.setAutoTransform(True)
             pix = QPixmap.fromImage(reader.read())
             if pix.isNull(): QMessageBox.warning(self, 'エラー', '画像を開けませんでした'); return
-            self.canvas.zoom = 1.0; self.canvas.pan = QPoint(0, 0); self.undo_stack = []; self.refresh_cursor()
+            self.canvas.zoom = 1.0; self.canvas.pan = QPoint(0, 0); self.undo_stack = []; self.canvas.last_draw = None
+            self.zoom_label.setText('100%'); self.refresh_cursor()
             self.canvas.set_pix(pix)
     def move(self, d):
         if self.files and 0 <= self.idx + d < len(self.files) and self.confirm_discard():
             self.idx += d; self.show_file(self.files[self.idx])
-    def set_image_pix(self, pix):
+    def set_image_pix(self, pix, keep_last=False):
+        if not keep_last: self.canvas.last_draw = None
         if self.canvas.pix:
             self.undo_stack.append((QPixmap(self.canvas.pix), self.dirty))
             del self.undo_stack[:-20]  # 戻せるのは直近20回まで（メモリ対策）
@@ -384,7 +386,11 @@ class Main(QMainWindow):
     def undo(self):
         if self.undo_stack:
             pix, was_dirty = self.undo_stack.pop()
+            self.canvas.last_draw = None
             self.canvas.set_pix(pix); self.dirty = was_dirty
+            self.statusBar().showMessage('編集を1つ戻しました')
+        else:
+            self.statusBar().showMessage('戻せる編集がありません（編集した直後に押してください）')
     def rotate(self):
         if self.canvas.pix:
             self.set_image_pix(self.canvas.pix.transformed(QTransform().rotate(90), Qt.TransformationMode.SmoothTransformation))
@@ -459,12 +465,14 @@ class Main(QMainWindow):
             if getattr(self, '_text_ctl', None): self._text_ctl.accept()
         self.player.stop(); self.canvas.show(); self.video.hide(); self.seek.hide()
         self.current = None; self.files = []; self.idx = -1; self.undo_stack = []
-        self.canvas.mode = None; self.canvas.zoom = 1.0; self.canvas.pan = QPoint(0, 0)
+        self.canvas.mode = None; self.canvas.zoom = 1.0; self.canvas.pan = QPoint(0, 0); self.canvas.last_draw = None
+        self.zoom_label.setText('100%')
         self.canvas.set_pix(QPixmap.fromImage(img)); self.dirty = True; self.refresh_cursor()
         self.setWindowTitle(f'Narra.Photo&Movie v{VERSION} - 貼り付け画像')
         self.statusBar().showMessage('貼り付けました。保存は「名前を付けて保存」からどうぞ')
     def keyPressEvent(self, e):
-        if e.modifiers() & Qt.KeyboardModifier.ControlModifier and e.key() == Qt.Key.Key_V: self.paste_clipboard()
+        if e.modifiers() & Qt.KeyboardModifier.ControlModifier and e.key() == Qt.Key.Key_Z: self.undo()
+        elif e.modifiers() & Qt.KeyboardModifier.ControlModifier and e.key() == Qt.Key.Key_V: self.paste_clipboard()
         elif e.key() == Qt.Key.Key_Left: self.move(-1)
         elif e.key() == Qt.Key.Key_Right: self.move(1)
         elif e.key() == Qt.Key.Key_Space: self.toggle_play()

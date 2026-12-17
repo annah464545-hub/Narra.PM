@@ -32,7 +32,7 @@ class Canvas(QLabel):
         self.pix = pix; self.update_view()
     def update_view(self):
         if self.pix:
-            self.pm = self.pix.scaled(max(1,int(self.width()*self.zoom)), max(1,int(self.height()*self.zoom)),
+            self.pm = self.pix.scaled(max(1,int(self.pix.width()*self.zoom)), max(1,int(self.pix.height()*self.zoom)),
                                       Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
             self._clamp_pan(); self.update()
             if hasattr(self.win, 'zoom_spin'):
@@ -275,7 +275,7 @@ class Main(QMainWindow):
             a = QAction(label, self); a.triggered.connect(fn); tb.addAction(a)
         zoom_w = QWidget(); zl = QHBoxLayout(zoom_w); zl.setContentsMargins(4, 0, 4, 0); zl.setSpacing(2)
         self.zoom_spin = QSpinBox(); self.zoom_spin.setRange(1, 9999); self.zoom_spin.setSingleStep(25); self.zoom_spin.setValue(100); self.zoom_spin.setSuffix('%')
-        self.zoom_spin.valueChanged.connect(lambda v: self.set_zoom_abs(self.canvas.zoom * v / max(1, round(self.canvas.pm.width()/self.canvas.pix.width()*100)) if self.canvas.pix and self.canvas.pm else v/100))
+        self.zoom_spin.valueChanged.connect(lambda v: self.set_zoom_abs(v/100))
         zl.addWidget(self.zoom_spin)
         self.statusBar().addPermanentWidget(zoom_w)
         self.setAcceptDrops(True)
@@ -381,12 +381,19 @@ class Main(QMainWindow):
         slider.valueChanged.connect(spin.setValue); spin.valueChanged.connect(slider.setValue); spin.valueChanged.connect(apply_w)
         if dlg.exec() != QDialog.DialogCode.Accepted:
             apply_w(orig_w); self.dirty = orig_dirty
+    def fit_zoom(self):
+        c = self.canvas
+        if c.pix and c.width() > 0:
+            c.zoom = min(c.width()/c.pix.width(), c.height()/c.pix.height(), 1.0)
+            c.pan = QPoint(0, 0); c.update_view()
     def set_zoom_abs(self, z):
-        self.canvas.zoom = max(0.1, min(8.0, z))
+        self.canvas.zoom = max(0.01, min(99.0, z))
         if self.canvas.zoom <= 1.0: self.canvas.pan = QPoint(0, 0)
         self.canvas.update_view(); self.refresh_cursor()
     def set_zoom(self, f):
-        self.canvas.zoom = 1.0 if f == 0 else max(0.1, min(8.0, self.canvas.zoom * f))
+        if f == 0:
+            self.fit_zoom(); self.refresh_cursor(); return
+        self.canvas.zoom = max(0.01, min(99.0, self.canvas.zoom * f))
         if self.canvas.zoom <= 1.0: self.canvas.pan = QPoint(0, 0)
         self.canvas.update_view(); self.refresh_cursor()  # 拡大率表示はupdate_viewが実表示率に合わせる
     def pick_color(self):
@@ -417,9 +424,9 @@ class Main(QMainWindow):
             reader = QImageReader(str(path)); reader.setAutoTransform(True)
             pix = QPixmap.fromImage(reader.read())
             if pix.isNull(): QMessageBox.warning(self, 'エラー', '画像を開けませんでした'); return
-            self.canvas.zoom = 1.0; self.canvas.pan = QPoint(0, 0); self.undo_stack = []; self.canvas.last_draw = None
+            self.canvas.pan = QPoint(0, 0); self.undo_stack = []; self.canvas.last_draw = None
             self.zoom_spin.blockSignals(True); self.zoom_spin.setValue(100); self.zoom_spin.blockSignals(False); self.refresh_cursor()
-            self.canvas.set_pix(pix)
+            self.canvas.set_pix(pix); self.fit_zoom()
     def move(self, d):
         if self.files and 0 <= self.idx + d < len(self.files) and self.confirm_discard():
             self.idx += d; self.show_file(self.files[self.idx])
@@ -513,7 +520,7 @@ class Main(QMainWindow):
         self.current = None; self.files = []; self.idx = -1; self.undo_stack = []
         self.canvas.mode = None; self.canvas.zoom = 1.0; self.canvas.pan = QPoint(0, 0); self.canvas.last_draw = None
         self.zoom_spin.blockSignals(True); self.zoom_spin.setValue(100); self.zoom_spin.blockSignals(False)
-        self.canvas.set_pix(QPixmap.fromImage(img)); self.dirty = True; self.refresh_cursor()
+        self.canvas.set_pix(QPixmap.fromImage(img)); self.dirty = True; self.fit_zoom(); self.refresh_cursor()
         self.setWindowTitle(f'Narra.Photo&Movie v{VERSION} - 貼り付け画像')
         self.statusBar().showMessage('貼り付けました。保存は「名前を付けて保存」からどうぞ')
     def keyPressEvent(self, e):

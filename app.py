@@ -27,7 +27,7 @@ class Canvas(QLabel):
         self.pix = None; self.pm = None; self.mode = None; self.start = None; self.cur = None
         self.pen_color = QColor('#ff0000'); self.pen_w = 3; self.pen_style = Qt.PenStyle.SolidLine; self.zoom = 1.0
         self.pan = QPoint(0, 0); self._pan_from = None; self.shape_angle = 0
-        self.text_size = None; self.text_angle = 0; self.preview_angle = None; self.preview_text = None; self.pending_text = None; self.mouse_img = None; self.text_pos = None; self._text_drag = None; self.last_draw = None; self.crop_rect = None; self._crop_drag = None
+        self.text_size = None; self.text_angle = 0; self.preview_angle = None; self.preview_text = None; self.pending_text = None; self.mouse_img = None; self.text_pos = None; self._text_drag = None; self.last_draw = None; self.crop_rect = None; self._crop_drag = None; self.crop_aspect = None
     def set_pix(self, pix):
         self.pix = pix; self.update_view()
     def update_view(self):
@@ -96,6 +96,11 @@ class Canvas(QLabel):
             if 'r' in self._crop_drag: r.setRight(min(self.pix.width()-1, max(pt.x(), r.left()+10)))
             if 't' in self._crop_drag: r.setTop(max(0, min(pt.y(), r.bottom()-10)))
             if 'b' in self._crop_drag: r.setBottom(min(self.pix.height()-1, max(pt.y(), r.top()+10)))
+            if self.crop_aspect:
+                w = r.width(); h = int(w / self.crop_aspect)
+                if 't' in self._crop_drag: r.setTop(r.bottom() - h)
+                else: r.setBottom(r.top() + h)
+                r = r.intersected(self.pix.rect())
             self.crop_rect = r; self.start = r.topLeft(); self.cur = r.bottomRight(); self.update(); return
         if self.mode and self.start is not None:
             self.cur = self._to_img(e.position().toPoint()); self.update()
@@ -307,6 +312,9 @@ class Main(QMainWindow):
                     Qt.CursorShape.OpenHandCursor if c.zoom > 1.0 else Qt.CursorShape.ArrowCursor)
     def start_crop(self):
         if self.canvas.pix:
+            item, ok = QInputDialog.getItem(self, '切り取り', 'アスペクト比', ['フリー', '1:1', '4:3', '16:9'], 0, False)
+            if not ok: return
+            self.canvas.crop_aspect = {'フリー': None, '1:1': 1.0, '4:3': 4/3, '16:9': 16/9}[item]
             self.set_mode('crop'); self.canvas.crop_rect = QRect(self.canvas.pix.rect())
             self.canvas.start = self.canvas.crop_rect.topLeft(); self.canvas.cur = self.canvas.crop_rect.bottomRight()
             self.canvas.update(); self.statusBar().showMessage('上下左右の辺をドラッグして絞り、ダブルクリックで切り取り確定')

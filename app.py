@@ -228,7 +228,7 @@ class Main(QMainWindow):
         central = QWidget(); lay = QVBoxLayout(central)
         lay.addWidget(self.canvas, 1); lay.addWidget(self.video, 1); lay.addWidget(self.seek)
         self.setCentralWidget(central)
-        tb = QToolBar(); self.addToolBar(tb)
+        tb = QToolBar(); self.addToolBar(tb); tb.setMovable(False)
         for label, fn in [('開く', self.open_file), ('貼り付け', self.paste_clipboard), ('前の画像', lambda: self.move(-1)), ('次の画像', lambda: self.move(1)), ('戻す', self.undo),
                           ('回転', self.rotate), ('切り取り', lambda: self.set_mode('crop')),
                           ('線', lambda: self.set_mode('line')), ('文字', lambda: self.set_mode('text')), ('片矢印', lambda: self.set_mode('arrow')), ('両矢印', lambda: self.set_mode('darrow')), ('円', lambda: self.set_mode('ellipse')), ('四角', lambda: self.set_mode('rect')), ('星', lambda: self.set_mode('star')), ('吹き出し', lambda: self.set_mode('balloon')),
@@ -239,7 +239,8 @@ class Main(QMainWindow):
         up = QPushButton('∧'); up.setToolTip('拡大'); up.clicked.connect(lambda: self.set_zoom(1.25))
         self.zoom_label = _QL('100%'); self.zoom_label.setMinimumWidth(48); self.zoom_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         down = QPushButton('∨'); down.setToolTip('縮小'); down.clicked.connect(lambda: self.set_zoom(0.8))
-        zl.addWidget(up); zl.addWidget(self.zoom_label); zl.addWidget(down); tb.addWidget(zoom_w)
+        zl.addWidget(up); zl.addWidget(self.zoom_label); zl.addWidget(down)
+        tb2 = QToolBar(); self.addToolBarBreak(); self.addToolBar(tb2); tb2.addWidget(zoom_w)
         self.setAcceptDrops(True)
         self.statusBar().showMessage('ファイルを開いてください（ドラッグ＆ドロップもできます）')
     def dragEnterEvent(self, e):

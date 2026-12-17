@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.4'
+VERSION = '0.1.5'
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff'}
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
 
@@ -179,17 +179,28 @@ class Canvas(QLabel):
             for i in range(len(pts)):
                 p.drawLine(pts[i], pts[(i + 1) % len(pts)])
         elif self.mode == 'balloon':
-            x, y, w, h = float(r.x()), float(r.y()), float(r.width()), float(r.height() * 0.82)
-            rad = min(w, h) * 0.28
+            # 参照画像に寄せた柔らかい吹き出し: 大きな角丸＋小さな曲線のしっぽ（余分な線なし）
+            x, y, w, total_h = float(r.x()), float(r.y()), float(r.width()), float(r.height())
+            tail = min(total_h * 0.08, w * 0.12)
+            h = total_h - tail
+            rx = min(w * 0.22, h * 0.55); ry = min(h * 0.45, w * 0.30)
             path = QPainterPath()
-            path.moveTo(x + rad, y)
-            path.lineTo(x + w - rad, y); path.quadTo(x + w, y, x + w, y + rad)
-            path.lineTo(x + w, y + h - rad); path.quadTo(x + w, y + h, x + w - rad, y + h)
-            path.lineTo(x + w * 0.42, y + h)
-            path.cubicTo(x + w * 0.40, y + h + r.height() * 0.10, x + w * 0.34, y + r.height() * 0.98, x + w * 0.30, float(r.bottom()))
-            path.cubicTo(x + w * 0.30, y + h + r.height() * 0.06, x + w * 0.28, y + h, x + w * 0.24, y + h)
-            path.lineTo(x + rad, y + h); path.quadTo(x, y + h, x, y + h - rad)
-            path.lineTo(x, y + rad); path.quadTo(x, y, x + rad, y)
+            path.moveTo(x + rx, y)
+            path.lineTo(x + w - rx, y)
+            path.cubicTo(x + w - rx * 0.25, y, x + w, y + ry * 0.25, x + w, y + ry)
+            path.lineTo(x + w, y + h - ry)
+            path.cubicTo(x + w, y + h - ry * 0.25, x + w - rx * 0.25, y + h, x + w - rx, y + h)
+            path.lineTo(x + w * 0.34, y + h)
+            path.cubicTo(x + w * 0.335, y + h + tail * 0.35,
+                         x + w * 0.315, y + total_h - tail * 0.15,
+                         x + w * 0.295, y + total_h)
+            path.cubicTo(x + w * 0.29, y + h + tail * 0.45,
+                         x + w * 0.275, y + h + tail * 0.10,
+                         x + w * 0.26, y + h)
+            path.lineTo(x + rx, y + h)
+            path.cubicTo(x + rx * 0.25, y + h, x, y + h - ry * 0.25, x, y + h - ry)
+            path.lineTo(x, y + ry)
+            path.cubicTo(x, y + ry * 0.25, x + rx * 0.25, y, x + rx, y)
             path.closeSubpath(); p.drawPath(path)
     def paintEvent(self, e):
         p = QPainter(self); p.fillRect(self.rect(), QColor('#111111'))

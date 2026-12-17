@@ -9,7 +9,7 @@ from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
 VERSION = '0.1.9'
-IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff'}
+IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'}
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
 
 def find_ffmpeg():
@@ -454,7 +454,7 @@ class Main(QMainWindow):
         c = QColorDialog.getColor(self.canvas.pen_color, self)
         if c.isValid(): self.canvas.pen_color = c
     def open_file(self):
-        path, _ = QFileDialog.getOpenFileName(self, '開く', '', '画像・動画 (*.jpg *.jpeg *.png *.bmp *.gif *.webp *.tif *.tiff *.mp4 *.mkv *.mov *.avi *.webm *.wmv *.m4v)')
+        path, _ = QFileDialog.getOpenFileName(self, '開く', '', '画像・動画 (*.jpg *.jpeg *.png *.bmp *.gif *.webp *.tif *.tiff *.heic *.heif *.avif *.ico *.ppm *.pgm *.tga *.jp2 *.pcx *.mp4 *.mkv *.mov *.avi *.webm *.wmv *.m4v)')
         if path: self.load(Path(path))
     def load(self, path):
         if path.suffix.lower() == '.lnk':  # ショートカットは実体を解決
@@ -477,6 +477,18 @@ class Main(QMainWindow):
             self.player.stop(); self.video.hide(); self.seek.hide(); self.canvas.show()
             reader = QImageReader(str(path)); reader.setAutoTransform(True)
             pix = QPixmap.fromImage(reader.read())
+            if pix.isNull():
+                try:
+                    from PIL import Image, ImageOps
+                    try:
+                        from pillow_heif import register_heif_opener; register_heif_opener()
+                    except Exception: pass
+                    im = ImageOps.exif_transpose(Image.open(path)).convert('RGBA')
+                    data = im.tobytes('raw', 'RGBA')
+                    qimg = QImage(data, im.width, im.height, im.width*4, QImage.Format.Format_RGBA8888).copy()
+                    pix = QPixmap.fromImage(qimg)
+                except Exception:
+                    pix = QPixmap()
             if pix.isNull(): QMessageBox.warning(self, 'エラー', '画像を開けませんでした'); return
             self.canvas.pan = QPoint(0, 0); self.undo_stack = []; self.canvas.last_draw = None
             self.canvas.mode = None; self.canvas.crop_rect = None; self.canvas.start = None; self.canvas.cur = None

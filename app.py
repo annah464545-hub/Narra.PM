@@ -231,9 +231,14 @@ class Main(QMainWindow):
         for label, fn in [('開く', self.open_file), ('貼り付け', self.paste_clipboard), ('前の画像', lambda: self.move(-1)), ('次の画像', lambda: self.move(1)), ('戻す', self.undo),
                           ('回転', self.rotate), ('切り取り', lambda: self.set_mode('crop')),
                           ('線', lambda: self.set_mode('line')), ('文字', lambda: self.set_mode('text')), ('片矢印', lambda: self.set_mode('arrow')), ('両矢印', lambda: self.set_mode('darrow')), ('円', lambda: self.set_mode('ellipse')), ('四角', lambda: self.set_mode('rect')), ('星', lambda: self.set_mode('star')), ('吹き出し', lambda: self.set_mode('balloon')),
-                          ('色', self.pick_color), ('線種', self.pick_style), ('太さ', self.pick_width), ('拡大', lambda: self.set_zoom(1.25)), ('縮小', lambda: self.set_zoom(0.8)), ('全体表示', lambda: self.set_zoom(0)), ('保存', self.save), ('名前を付けて保存', self.save_as),
+                          ('色', self.pick_color), ('線種', self.pick_style), ('太さ', self.pick_width), ('全体表示', lambda: self.set_zoom(0)), ('保存', self.save), ('名前を付けて保存', self.save_as),
                           ('再生/停止', self.toggle_play), ('動画カット', self.cut_video)]:
             a = QAction(label, self); a.triggered.connect(fn); tb.addAction(a)
+        zoom_w = QWidget(); zl = QHBoxLayout(zoom_w); zl.setContentsMargins(4, 0, 4, 0); zl.setSpacing(2)
+        up = QPushButton('∧'); up.setToolTip('拡大'); up.clicked.connect(lambda: self.set_zoom(1.25))
+        self.zoom_label = _QL('100%'); self.zoom_label.setMinimumWidth(48); self.zoom_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        down = QPushButton('∨'); down.setToolTip('縮小'); down.clicked.connect(lambda: self.set_zoom(0.8))
+        zl.addWidget(up); zl.addWidget(self.zoom_label); zl.addWidget(down); tb.addWidget(zoom_w)
         self.setAcceptDrops(True)
         self.statusBar().showMessage('ファイルを開いてください（ドラッグ＆ドロップもできます）')
     def dragEnterEvent(self, e):
@@ -315,7 +320,7 @@ class Main(QMainWindow):
     def set_zoom(self, f):
         self.canvas.zoom = 1.0 if f == 0 else max(0.1, min(8.0, self.canvas.zoom * f))
         if self.canvas.zoom <= 1.0: self.canvas.pan = QPoint(0, 0)
-        self.canvas.update_view(); self.refresh_cursor()
+        self.canvas.update_view(); self.refresh_cursor(); self.zoom_label.setText(f'{int(self.canvas.zoom*100)}%')
     def pick_color(self):
         c = QColorDialog.getColor(self.canvas.pen_color, self)
         if c.isValid(): self.canvas.pen_color = c

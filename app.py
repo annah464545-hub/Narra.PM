@@ -228,8 +228,8 @@ class Main(QMainWindow):
         lay.addWidget(self.canvas, 1); lay.addWidget(self.video, 1); lay.addWidget(self.seek)
         self.setCentralWidget(central)
         tb = QToolBar(); self.addToolBar(tb)
-        for label, fn in [('開く', self.open_file), ('貼り付け', self.paste_clipboard), ('◀', lambda: self.move(-1)), ('▶', lambda: self.move(1)),
-                          ('回転', self.rotate), ('戻す', self.undo), ('切り取り', lambda: self.set_mode('crop')),
+        for label, fn in [('開く', self.open_file), ('貼り付け', self.paste_clipboard), ('前の画像', lambda: self.move(-1)), ('次の画像', lambda: self.move(1)), ('戻す', self.undo),
+                          ('回転', self.rotate), ('切り取り', lambda: self.set_mode('crop')),
                           ('線', lambda: self.set_mode('line')), ('文字', lambda: self.set_mode('text')), ('片矢印', lambda: self.set_mode('arrow')), ('両矢印', lambda: self.set_mode('darrow')), ('円', lambda: self.set_mode('ellipse')), ('四角', lambda: self.set_mode('rect')), ('星', lambda: self.set_mode('star')), ('吹き出し', lambda: self.set_mode('balloon')),
                           ('色', self.pick_color), ('線種', self.pick_style), ('太さ', self.pick_width), ('拡大', lambda: self.set_zoom(1.25)), ('縮小', lambda: self.set_zoom(0.8)), ('全体表示', lambda: self.set_zoom(0)), ('保存', self.save), ('名前を付けて保存', self.save_as),
                           ('再生/停止', self.toggle_play), ('動画カット', self.cut_video)]:

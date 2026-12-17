@@ -179,13 +179,18 @@ class Canvas(QLabel):
             for i in range(len(pts)):
                 p.drawLine(pts[i], pts[(i + 1) % len(pts)])
         elif self.mode == 'balloon':
+            x, y, w, h = float(r.x()), float(r.y()), float(r.width()), float(r.height() * 0.82)
+            rad = min(w, h) * 0.28
             path = QPainterPath()
-            path.addRoundedRect(float(r.x()), float(r.y()), float(r.width()), float(int(r.height() * 0.75)), 20.0, 20.0)
-            p.drawPath(path)
-            tail = QPolygon([QPoint(r.x() + r.width() // 3, r.y() + int(r.height() * 0.75)),
-                             QPoint(r.x() + r.width() // 2, r.bottom()),
-                             QPoint(r.x() + r.width() // 2, r.y() + int(r.height() * 0.75))])
-            p.drawPolygon(tail)
+            path.moveTo(x + rad, y)
+            path.lineTo(x + w - rad, y); path.quadTo(x + w, y, x + w, y + rad)
+            path.lineTo(x + w, y + h - rad); path.quadTo(x + w, y + h, x + w - rad, y + h)
+            path.lineTo(x + w * 0.42, y + h)
+            path.cubicTo(x + w * 0.40, y + h + r.height() * 0.10, x + w * 0.34, y + r.height() * 0.98, x + w * 0.30, float(r.bottom()))
+            path.cubicTo(x + w * 0.30, y + h + r.height() * 0.06, x + w * 0.28, y + h, x + w * 0.24, y + h)
+            path.lineTo(x + rad, y + h); path.quadTo(x, y + h, x, y + h - rad)
+            path.lineTo(x, y + rad); path.quadTo(x, y, x + rad, y)
+            path.closeSubpath(); p.drawPath(path)
     def paintEvent(self, e):
         p = QPainter(self); p.fillRect(self.rect(), QColor('#111111'))
         if self.pm:

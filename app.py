@@ -240,7 +240,7 @@ class Main(QMainWindow):
         self.zoom_label = _QL('100%'); self.zoom_label.setMinimumWidth(48); self.zoom_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         down = QPushButton('∨'); down.setToolTip('縮小'); down.clicked.connect(lambda: self.set_zoom(0.8))
         zl.addWidget(up); zl.addWidget(self.zoom_label); zl.addWidget(down)
-        tb2 = QToolBar(); self.addToolBarBreak(); self.addToolBar(tb2); tb2.addWidget(zoom_w)
+        self.statusBar().addPermanentWidget(zoom_w)
         self.setAcceptDrops(True)
         self.statusBar().showMessage('ファイルを開いてください（ドラッグ＆ドロップもできます）')
     def dragEnterEvent(self, e):

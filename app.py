@@ -146,7 +146,7 @@ class Canvas(QLabel):
         if not (self.mode and self.start is not None and self.pix): return
         end = self._to_img(e.position().toPoint())
         if self.mode == 'crop':
-            self._crop_drag = None; self._crop_move = None; self.setCursor(Qt.CursorShape.ArrowCursor); return
+            self._crop_drag = None; self._crop_move = None; self.setCursor(Qt.CursorShape.CrossCursor); return
         elif self.mode in ('line','arrow','darrow','ellipse','rect','star','balloon'):
             angle = 0
             if self.mode in ('ellipse','rect','star','balloon'):

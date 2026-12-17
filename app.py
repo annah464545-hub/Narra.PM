@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.5'
+VERSION = '0.1.6'
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff'}
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
 

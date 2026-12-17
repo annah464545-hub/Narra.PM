@@ -27,7 +27,7 @@ class Canvas(QLabel):
         self.pix = None; self.pm = None; self.mode = None; self.start = None; self.cur = None
         self.pen_color = QColor('#ff0000'); self.pen_w = 3; self.pen_style = Qt.PenStyle.SolidLine; self.zoom = 1.0
         self.pan = QPoint(0, 0); self._pan_from = None; self.shape_angle = 0
-        self.text_size = None; self.text_angle = 0; self.preview_angle = None; self.preview_text = None; self.pending_text = None; self.mouse_img = None; self.text_pos = None; self._text_drag = None
+        self.text_size = None; self.text_angle = 0; self.preview_angle = None; self.preview_text = None; self.pending_text = None; self.mouse_img = None; self.text_pos = None; self._text_drag = None; self.last_draw = None
     def set_pix(self, pix):
         self.pix = pix; self.update_view()
     def update_view(self):
@@ -95,6 +95,7 @@ class Canvas(QLabel):
                 c = QRect(self.start, end).normalized().center()
                 p.translate(c.x(), c.y()); p.rotate(angle); p.translate(-c.x(), -c.y())
             self.draw_shape(p, self.start, end, self.head_len()); p.end()
+            self.last_draw = (QPixmap(self.pix), QPoint(self.start), QPoint(end), self.mode, angle, QColor(self.pen_color), self.pen_style)
             self.win.set_image_pix(pix)
         elif self.mode == 'text':
             text, ok = QInputDialog.getText(self, 'テキスト', '文字を入力')
@@ -124,7 +125,7 @@ class Canvas(QLabel):
         self.win.set_image_pix(pix); self.win.refresh_cursor()
     def cancel_text(self):
         self.pending_text = None; self.preview_text = None; self.preview_angle = None
-        self.text_pos = None; self._text_drag = None; self.mode = None; self.update()
+        self.text_pos = None; self._text_drag = None; self.last_draw = None; self.mode = None; self.update()
         self.win.refresh_cursor()
     def ask_angle(self, title, initial):
         dlg = QDialog(self); dlg.setWindowTitle(title)
@@ -315,8 +316,28 @@ class Main(QMainWindow):
         if ok:
             self.canvas.pen_style = [Qt.PenStyle.SolidLine, Qt.PenStyle.DashLine, Qt.PenStyle.DotLine, Qt.PenStyle.DashDotLine][items.index(item)]
     def pick_width(self):
-        w, ok = QInputDialog.getInt(self, '太さ', '線の太さ(px)', self.canvas.pen_w, 1, 50)
-        if ok: self.canvas.pen_w = w
+        dlg = QDialog(self); dlg.setWindowTitle('線の太さ')
+        lay = QVBoxLayout(dlg); row = QHBoxLayout()
+        slider = QSlider(Qt.Orientation.Horizontal); slider.setRange(1, 50); slider.setValue(self.canvas.pen_w)
+        spin = QSpinBox(); spin.setRange(1, 50); spin.setValue(self.canvas.pen_w); spin.setSuffix(' px')
+        row.addWidget(slider, 1); row.addWidget(spin); lay.addLayout(row)
+        btns = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        lay.addWidget(btns); btns.accepted.connect(dlg.accept); btns.rejected.connect(dlg.reject)
+        orig_w = self.canvas.pen_w
+        def apply_w(v):
+            self.canvas.pen_w = v
+            c = self.canvas
+            if c.last_draw:
+                base, a, b, mode, angle, color, style = c.last_draw
+                pix = QPixmap(base); p = QPainter(pix)
+                pen = QPen(color, c.eff_width(), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
+                if angle:
+                    ctr = QRect(a, b).normalized().center(); p.translate(ctr.x(), ctr.y()); p.rotate(angle); p.translate(-ctr.x(), -ctr.y())
+                old_mode = c.mode; c.mode = mode; c.draw_shape(p, a, b, c.head_len()); c.mode = old_mode; p.end()
+                c.set_pix(pix)
+        slider.valueChanged.connect(spin.setValue); spin.valueChanged.connect(slider.setValue); spin.valueChanged.connect(apply_w)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            apply_w(orig_w)
     def set_zoom(self, f):
         self.canvas.zoom = 1.0 if f == 0 else max(0.1, min(8.0, self.canvas.zoom * f))
         if self.canvas.zoom <= 1.0: self.canvas.pan = QPoint(0, 0)

@@ -35,6 +35,9 @@ class Canvas(QLabel):
             self.pm = self.pix.scaled(max(1,int(self.width()*self.zoom)), max(1,int(self.height()*self.zoom)),
                                       Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
             self._clamp_pan(); self.update()
+            if hasattr(self.win, 'zoom_spin'):
+                pct = max(1, round(self.pm.width() / self.pix.width() * 100))
+                self.win.zoom_spin.blockSignals(True); self.win.zoom_spin.setValue(pct); self.win.zoom_spin.blockSignals(False)
     def _origin(self):
         if not self.pm: return 0, 0
         return (self.width()-self.pm.width())//2 + self.pan.x(), (self.height()-self.pm.height())//2 + self.pan.y()
@@ -272,7 +275,7 @@ class Main(QMainWindow):
             a = QAction(label, self); a.triggered.connect(fn); tb.addAction(a)
         zoom_w = QWidget(); zl = QHBoxLayout(zoom_w); zl.setContentsMargins(4, 0, 4, 0); zl.setSpacing(2)
         self.zoom_spin = QSpinBox(); self.zoom_spin.setRange(10, 800); self.zoom_spin.setSingleStep(25); self.zoom_spin.setValue(100); self.zoom_spin.setSuffix('%')
-        self.zoom_spin.valueChanged.connect(lambda v: self.set_zoom_abs(v/100))
+        self.zoom_spin.valueChanged.connect(lambda v: self.set_zoom_abs(self.canvas.zoom * v / max(1, round(self.canvas.pm.width()/self.canvas.pix.width()*100)) if self.canvas.pix and self.canvas.pm else v/100))
         zl.addWidget(self.zoom_spin)
         self.statusBar().addPermanentWidget(zoom_w)
         self.setAcceptDrops(True)

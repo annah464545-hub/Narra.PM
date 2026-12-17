@@ -292,6 +292,11 @@ class Main(QMainWindow):
         c = self.canvas
         c.setCursor(Qt.CursorShape.CrossCursor if c.mode else
                     Qt.CursorShape.OpenHandCursor if c.zoom > 1.0 else Qt.CursorShape.ArrowCursor)
+    def start_crop(self):
+        if self.canvas.pix:
+            self.set_mode('crop'); self.canvas.crop_rect = QRect(self.canvas.pix.rect())
+            self.canvas.start = self.canvas.crop_rect.topLeft(); self.canvas.cur = self.canvas.crop_rect.bottomRight()
+            self.canvas.update(); self.statusBar().showMessage('上下左右の辺をドラッグして絞り、ダブルクリックで切り取り確定')
     def set_mode(self, m):
         if self.canvas.pending_text:
             self.statusBar().showMessage('文字を確定するか、調整画面の「やめる」を押してください')

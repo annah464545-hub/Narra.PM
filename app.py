@@ -9,7 +9,7 @@ from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
 VERSION = '0.1.9'
-IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'}
+IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm','.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
 
 def find_ffmpeg():
@@ -479,6 +479,13 @@ class Main(QMainWindow):
             pix = QPixmap.fromImage(reader.read())
             if pix.isNull():
                 try:
+                    if path.suffix.lower() in {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}:
+                        import rawpy
+                        with rawpy.imread(str(path)) as raw:
+                            rgb = raw.postprocess(use_camera_wb=True)
+                        qimg = QImage(rgb.tobytes(), rgb.shape[1], rgb.shape[0], rgb.shape[1]*3, QImage.Format.Format_RGB888).copy()
+                        pix = QPixmap.fromImage(qimg)
+                        raise RuntimeError('raw done')
                     from PIL import Image, ImageOps
                     try:
                         from pillow_heif import register_heif_opener; register_heif_opener()
@@ -487,6 +494,8 @@ class Main(QMainWindow):
                     data = im.tobytes('raw', 'RGBA')
                     qimg = QImage(data, im.width, im.height, im.width*4, QImage.Format.Format_RGBA8888).copy()
                     pix = QPixmap.fromImage(qimg)
+                except RuntimeError:
+                    pass
                 except Exception:
                     pix = QPixmap()
             if pix.isNull(): QMessageBox.warning(self, 'エラー', '画像を開けませんでした'); return

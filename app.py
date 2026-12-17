@@ -75,6 +75,16 @@ class Canvas(QLabel):
             r = self.crop_rect.intersected(self.pix.rect()); self.crop_rect = None; self.mode = None
             self.start = None; self.cur = None; self.win.set_image_pix(self.pix.copy(r))
     def mouseMoveEvent(self, e):
+        if self.mode == 'crop' and self.crop_rect is not None and self.pix:
+            pt = self._to_img(e.position().toPoint()); r = self.crop_rect; tol = max(8, self.pix.width()//50)
+            horiz = abs(pt.x()-r.left()) < tol or abs(pt.x()-r.right()) < tol
+            vert = abs(pt.y()-r.top()) < tol or abs(pt.y()-r.bottom()) < tol
+            if horiz and vert:
+                corner = (abs(pt.x()-r.left()) < tol) == (abs(pt.y()-r.top()) < tol)
+                self.setCursor(Qt.CursorShape.SizeFDiagCursor if corner else Qt.CursorShape.SizeBDiagCursor)
+            elif horiz: self.setCursor(Qt.CursorShape.SizeHorCursor)
+            elif vert: self.setCursor(Qt.CursorShape.SizeVerCursor)
+            else: self.setCursor(Qt.CursorShape.ArrowCursor)
         if self.pending_text and self._text_drag:
             at, pos0 = self._text_drag
             np = pos0 + (self._to_img(e.position().toPoint()) - at)

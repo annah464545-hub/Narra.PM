@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.6'
+VERSION = '0.1.7'
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff'}
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
 
@@ -274,7 +274,7 @@ class Main(QMainWindow):
                 self.addToolBarBreak(); tb = QToolBar(); self.addToolBar(tb); tb.setMovable(False)
             a = QAction(label, self); a.triggered.connect(fn); tb.addAction(a)
         zoom_w = QWidget(); zl = QHBoxLayout(zoom_w); zl.setContentsMargins(4, 0, 4, 0); zl.setSpacing(2)
-        self.zoom_spin = QSpinBox(); self.zoom_spin.setRange(10, 800); self.zoom_spin.setSingleStep(25); self.zoom_spin.setValue(100); self.zoom_spin.setSuffix('%')
+        self.zoom_spin = QSpinBox(); self.zoom_spin.setRange(1, 9999); self.zoom_spin.setSingleStep(25); self.zoom_spin.setValue(100); self.zoom_spin.setSuffix('%')
         self.zoom_spin.valueChanged.connect(lambda v: self.set_zoom_abs(self.canvas.zoom * v / max(1, round(self.canvas.pm.width()/self.canvas.pix.width()*100)) if self.canvas.pix and self.canvas.pm else v/100))
         zl.addWidget(self.zoom_spin)
         self.statusBar().addPermanentWidget(zoom_w)
@@ -388,7 +388,7 @@ class Main(QMainWindow):
     def set_zoom(self, f):
         self.canvas.zoom = 1.0 if f == 0 else max(0.1, min(8.0, self.canvas.zoom * f))
         if self.canvas.zoom <= 1.0: self.canvas.pan = QPoint(0, 0)
-        self.canvas.update_view(); self.refresh_cursor(); self.zoom_spin.blockSignals(True); self.zoom_spin.setValue(int(self.canvas.zoom*100)); self.zoom_spin.blockSignals(False)
+        self.canvas.update_view(); self.refresh_cursor()  # 拡大率表示はupdate_viewが実表示率に合わせる
     def pick_color(self):
         c = QColorDialog.getColor(self.canvas.pen_color, self)
         if c.isValid(): self.canvas.pen_color = c

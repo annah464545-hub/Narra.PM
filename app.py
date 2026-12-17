@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.3'
+VERSION = '0.1.4'
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff'}
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
 
@@ -234,6 +234,8 @@ class Main(QMainWindow):
                           ('線', lambda: self.set_mode('line')), ('文字', lambda: self.set_mode('text')), ('片矢印', lambda: self.set_mode('arrow')), ('両矢印', lambda: self.set_mode('darrow')), ('円', lambda: self.set_mode('ellipse')), ('四角', lambda: self.set_mode('rect')), ('星', lambda: self.set_mode('star')), ('吹き出し', lambda: self.set_mode('balloon')),
                           ('色', self.pick_color), ('線種', self.pick_style), ('太さ', self.pick_width), ('全体表示', lambda: self.set_zoom(0)), ('保存', self.save), ('名前を付けて保存', self.save_as),
                           ('再生/停止', self.toggle_play), ('動画カット', self.cut_video)]:
+            if label == '色':  # ここから2段目（右端の「…」に隠れないように）
+                self.addToolBarBreak(); tb = QToolBar(); self.addToolBar(tb); tb.setMovable(False)
             a = QAction(label, self); a.triggered.connect(fn); tb.addAction(a)
         zoom_w = QWidget(); zl = QHBoxLayout(zoom_w); zl.setContentsMargins(4, 0, 4, 0); zl.setSpacing(2)
         up = QPushButton('∧'); up.setToolTip('拡大'); up.clicked.connect(lambda: self.set_zoom(1.25))

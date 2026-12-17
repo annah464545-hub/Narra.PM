@@ -96,7 +96,7 @@ class Canvas(QLabel):
                 p.translate(c.x(), c.y()); p.rotate(angle); p.translate(-c.x(), -c.y())
             self.draw_shape(p, self.start, end, self.head_len()); p.end()
             self.last_draw = (QPixmap(self.pix), QPoint(self.start), QPoint(end), self.mode, angle, QColor(self.pen_color), self.pen_style)
-            self.win.set_image_pix(pix, keep_last=True)
+            self.win.set_image_pix(pix, keep_last=True); QTimer.singleShot(0, self.win.pick_width)
         elif self.mode == 'text':
             text, ok = QInputDialog.getText(self, 'テキスト', '文字を入力')
             if ok and text:

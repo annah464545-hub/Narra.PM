@@ -27,7 +27,7 @@ class Canvas(QLabel):
         self.pix = None; self.pm = None; self.mode = None; self.start = None; self.cur = None
         self.pen_color = QColor('#ff0000'); self.pen_w = 3; self.pen_style = Qt.PenStyle.SolidLine; self.zoom = 1.0
         self.pan = QPoint(0, 0); self._pan_from = None; self.shape_angle = 0
-        self.text_size = None; self.text_angle = 0; self.preview_angle = None; self.preview_text = None; self.pending_text = None; self.mouse_img = None; self.text_pos = None; self._text_drag = None; self.last_draw = None
+        self.text_size = None; self.text_angle = 0; self.preview_angle = None; self.preview_text = None; self.pending_text = None; self.mouse_img = None; self.text_pos = None; self._text_drag = None; self.last_draw = None; self.crop_rect = None; self._crop_drag = None
     def set_pix(self, pix):
         self.pix = pix; self.update_view()
     def update_view(self):
@@ -54,17 +54,36 @@ class Canvas(QLabel):
     def mousePressEvent(self, e):
         if self.pending_text and self.pix:
             self._text_drag = (self._to_img(e.position().toPoint()), QPoint(self.text_pos)); return
+        if self.mode == 'crop' and self.crop_rect is not None:
+            pt = self._to_img(e.position().toPoint()); r = self.crop_rect; tol = max(8, self.pix.width()//50)
+            edges = []
+            if abs(pt.x()-r.left()) < tol: edges.append('l')
+            if abs(pt.x()-r.right()) < tol: edges.append('r')
+            if abs(pt.y()-r.top()) < tol: edges.append('t')
+            if abs(pt.y()-r.bottom()) < tol: edges.append('b')
+            self._crop_drag = ''.join(edges) or None; return
         if self.mode and self.pix:
             self.start = self._to_img(e.position().toPoint()); self.cur = self.start
         elif self.pix and self.zoom > 1.0:
             self._pan_from = (e.position().toPoint(), QPoint(self.pan))
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
+    def mouseDoubleClickEvent(self, e):
+        if self.mode == 'crop' and self.crop_rect is not None and self.pix:
+            r = self.crop_rect.intersected(self.pix.rect()); self.crop_rect = None; self.mode = None
+            self.start = None; self.cur = None; self.win.set_image_pix(self.pix.copy(r))
     def mouseMoveEvent(self, e):
         if self.pending_text and self._text_drag:
             at, pos0 = self._text_drag
             np = pos0 + (self._to_img(e.position().toPoint()) - at)
             self.text_pos = QPoint(max(0, min(self.pix.width(), np.x())), max(0, min(self.pix.height(), np.y())))
             self.start = self.text_pos; self.update(); return
+        if self._crop_drag:
+            pt = self._to_img(e.position().toPoint()); r = QRect(self.crop_rect)
+            if 'l' in self._crop_drag: r.setLeft(max(0, min(pt.x(), r.right()-10)))
+            if 'r' in self._crop_drag: r.setRight(min(self.pix.width()-1, max(pt.x(), r.left()+10)))
+            if 't' in self._crop_drag: r.setTop(max(0, min(pt.y(), r.bottom()-10)))
+            if 'b' in self._crop_drag: r.setBottom(min(self.pix.height()-1, max(pt.y(), r.top()+10)))
+            self.crop_rect = r; self.start = r.topLeft(); self.cur = r.bottomRight(); self.update(); return
         if self.mode and self.start is not None:
             self.cur = self._to_img(e.position().toPoint()); self.update()
         elif self._pan_from is not None:
@@ -78,9 +97,7 @@ class Canvas(QLabel):
         if not (self.mode and self.start is not None and self.pix): return
         end = self._to_img(e.position().toPoint())
         if self.mode == 'crop':
-            r = QRect(self.start, end).normalized().intersected(self.pix.rect())
-            if r.width() > 5 and r.height() > 5:
-                self.win.set_image_pix(self.pix.copy(r))
+            self._crop_drag = None; return
         elif self.mode in ('line','arrow','darrow','ellipse','rect','star','balloon'):
             angle = 0
             if self.mode in ('ellipse','rect','star','balloon'):
@@ -246,7 +263,7 @@ class Main(QMainWindow):
         self.setCentralWidget(central)
         tb = QToolBar(); self.addToolBar(tb); tb.setMovable(False)
         for label, fn in [('開く', self.open_file), ('貼り付け', self.paste_clipboard), ('前の画像', lambda: self.move(-1)), ('次の画像', lambda: self.move(1)), ('戻す', self.undo),
-                          ('回転', self.rotate), ('切り取り', lambda: self.set_mode('crop')),
+                          ('回転', self.rotate), ('切り取り', self.start_crop),
                           ('線', lambda: self.set_mode('line')), ('文字', lambda: self.set_mode('text')), ('片矢印', lambda: self.set_mode('arrow')), ('両矢印', lambda: self.set_mode('darrow')), ('円', lambda: self.set_mode('ellipse')), ('四角', lambda: self.set_mode('rect')), ('星', lambda: self.set_mode('star')), ('吹き出し', lambda: self.set_mode('balloon')),
                           ('色', self.pick_color), ('線種', self.pick_style), ('太さ', self.pick_width), ('全体表示', lambda: self.set_zoom(0)), ('保存', self.save), ('名前を付けて保存', self.save_as),
                           ('再生/停止', self.toggle_play), ('動画カット', self.cut_video)]:
@@ -254,10 +271,9 @@ class Main(QMainWindow):
                 self.addToolBarBreak(); tb = QToolBar(); self.addToolBar(tb); tb.setMovable(False)
             a = QAction(label, self); a.triggered.connect(fn); tb.addAction(a)
         zoom_w = QWidget(); zl = QHBoxLayout(zoom_w); zl.setContentsMargins(4, 0, 4, 0); zl.setSpacing(2)
-        up = QPushButton('⌃'); up.setToolTip('拡大'); up.clicked.connect(lambda: self.set_zoom(1.25))
-        self.zoom_label = _QL('100%'); self.zoom_label.setMinimumWidth(48); self.zoom_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        down = QPushButton('⌄'); down.setToolTip('縮小'); down.clicked.connect(lambda: self.set_zoom(0.8))
-        zl.addWidget(up); zl.addWidget(self.zoom_label); zl.addWidget(down)
+        self.zoom_spin = QSpinBox(); self.zoom_spin.setRange(10, 800); self.zoom_spin.setSingleStep(25); self.zoom_spin.setValue(100); self.zoom_spin.setSuffix('%')
+        self.zoom_spin.valueChanged.connect(lambda v: self.set_zoom_abs(v/100))
+        zl.addWidget(self.zoom_spin)
         self.statusBar().addPermanentWidget(zoom_w)
         self.setAcceptDrops(True)
         self.statusBar().showMessage('ファイルを開いてください（ドラッグ＆ドロップもできます）')
@@ -357,10 +373,14 @@ class Main(QMainWindow):
         slider.valueChanged.connect(spin.setValue); spin.valueChanged.connect(slider.setValue); spin.valueChanged.connect(apply_w)
         if dlg.exec() != QDialog.DialogCode.Accepted:
             apply_w(orig_w); self.dirty = orig_dirty
+    def set_zoom_abs(self, z):
+        self.canvas.zoom = max(0.1, min(8.0, z))
+        if self.canvas.zoom <= 1.0: self.canvas.pan = QPoint(0, 0)
+        self.canvas.update_view(); self.refresh_cursor()
     def set_zoom(self, f):
         self.canvas.zoom = 1.0 if f == 0 else max(0.1, min(8.0, self.canvas.zoom * f))
         if self.canvas.zoom <= 1.0: self.canvas.pan = QPoint(0, 0)
-        self.canvas.update_view(); self.refresh_cursor(); self.zoom_label.setText(f'{int(self.canvas.zoom*100)}%')
+        self.canvas.update_view(); self.refresh_cursor(); self.zoom_spin.blockSignals(True); self.zoom_spin.setValue(int(self.canvas.zoom*100)); self.zoom_spin.blockSignals(False)
     def pick_color(self):
         c = QColorDialog.getColor(self.canvas.pen_color, self)
         if c.isValid(): self.canvas.pen_color = c
@@ -390,7 +410,7 @@ class Main(QMainWindow):
             pix = QPixmap.fromImage(reader.read())
             if pix.isNull(): QMessageBox.warning(self, 'エラー', '画像を開けませんでした'); return
             self.canvas.zoom = 1.0; self.canvas.pan = QPoint(0, 0); self.undo_stack = []; self.canvas.last_draw = None
-            self.zoom_label.setText('100%'); self.refresh_cursor()
+            self.zoom_spin.blockSignals(True); self.zoom_spin.setValue(100); self.zoom_spin.blockSignals(False); self.refresh_cursor()
             self.canvas.set_pix(pix)
     def move(self, d):
         if self.files and 0 <= self.idx + d < len(self.files) and self.confirm_discard():
@@ -484,7 +504,7 @@ class Main(QMainWindow):
         self.player.stop(); self.canvas.show(); self.video.hide(); self.seek.hide()
         self.current = None; self.files = []; self.idx = -1; self.undo_stack = []
         self.canvas.mode = None; self.canvas.zoom = 1.0; self.canvas.pan = QPoint(0, 0); self.canvas.last_draw = None
-        self.zoom_label.setText('100%')
+        self.zoom_spin.blockSignals(True); self.zoom_spin.setValue(100); self.zoom_spin.blockSignals(False)
         self.canvas.set_pix(QPixmap.fromImage(img)); self.dirty = True; self.refresh_cursor()
         self.setWindowTitle(f'Narra.Photo&Movie v{VERSION} - 貼り付け画像')
         self.statusBar().showMessage('貼り付けました。保存は「名前を付けて保存」からどうぞ')

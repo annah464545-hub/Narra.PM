@@ -8,8 +8,9 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.9'
-IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm','.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
+VERSION = '0.1.10'
+RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
+IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
 
 def find_ffmpeg():
@@ -93,17 +94,48 @@ class Canvas(QLabel):
         img = self.pix.toImage().convertToFormat(QImage.Format.Format_ARGB32)
         if not img.rect().contains(pt): return
         target = img.pixelColor(pt); fill = QColor(self.fill_color)
-        if target == fill: return
-        from collections import deque
-        q = deque([pt]); seen = set()
-        while q:
-            cur = q.popleft()
-            if (cur.x(), cur.y()) in seen or not img.rect().contains(cur): continue
-            c = img.pixelColor(cur)
-            if abs(c.red()-target.red())>30 or abs(c.green()-target.green())>30 or abs(c.blue()-target.blue())>30: continue
-            seen.add((cur.x(), cur.y())); img.setPixelColor(cur, fill)
-            q.extend([QPoint(cur.x()+1,cur.y()),QPoint(cur.x()-1,cur.y()),QPoint(cur.x(),cur.y()+1),QPoint(cur.x(),cur.y()-1)])
+        if target == fill:
+            self.win.statusBar().showMessage('すでに同じ色です'); return
+        # 1ピクセルずつの探索だと大きい写真で固まるため、行単位（スキャンライン）で塗る
+        w, h, bpl = img.width(), img.height(), img.bytesPerLine()
+        ptr = img.bits(); ptr.setsize(img.sizeInBytes()); data = memoryview(ptr)
+        tb, tg, tr = target.blue(), target.green(), target.red()
+        fb = bytes((fill.blue(), fill.green(), fill.red(), 255))
+        seen = bytearray(w * h); stack = [(pt.x(), pt.y())]
+        while stack:
+            x, y = stack.pop(); row = y * bpl; srow = y * w
+            if seen[srow + x]: continue
+            o = row + x * 4
+            if abs(data[o]-tb) > 30 or abs(data[o+1]-tg) > 30 or abs(data[o+2]-tr) > 30: continue
+            x0 = x
+            while x0 > 0 and not seen[srow + x0 - 1]:
+                o = row + (x0 - 1) * 4
+                if abs(data[o]-tb) > 30 or abs(data[o+1]-tg) > 30 or abs(data[o+2]-tr) > 30: break
+                x0 -= 1
+            x1 = x
+            while x1 < w - 1 and not seen[srow + x1 + 1]:
+                o = row + (x1 + 1) * 4
+                if abs(data[o]-tb) > 30 or abs(data[o+1]-tg) > 30 or abs(data[o+2]-tr) > 30: break
+                x1 += 1
+            n = x1 - x0 + 1
+            seen[srow + x0:srow + x1 + 1] = b'\x01' * n
+            data[row + x0 * 4:row + (x1 + 1) * 4] = fb * n
+            for yy in (y - 1, y + 1):
+                if 0 <= yy < h:
+                    r2 = yy * bpl; s2 = yy * w; xx = x0
+                    while xx <= x1:
+                        if not seen[s2 + xx]:
+                            o = r2 + xx * 4
+                            if abs(data[o]-tb) <= 30 and abs(data[o+1]-tg) <= 30 and abs(data[o+2]-tr) <= 30:
+                                stack.append((xx, yy)); xx += 1
+                                while xx <= x1 and not seen[s2 + xx]:
+                                    o = r2 + xx * 4
+                                    if abs(data[o]-tb) > 30 or abs(data[o+1]-tg) > 30 or abs(data[o+2]-tr) > 30: break
+                                    xx += 1
+                                continue
+                        xx += 1
         self.win.set_image_pix(QPixmap.fromImage(img))
+        self.win.statusBar().showMessage('塗りつぶしました（「戻す」で戻せます）')
     def mouseMoveEvent(self, e):
         if self.mode == 'crop' and self.crop_rect is not None and self.pix:
             pt = self._to_img(e.position().toPoint()); r = self.crop_rect; tol = max(8, self.pix.width()//50)
@@ -178,7 +210,7 @@ class Canvas(QLabel):
                 c = QRect(self.start, end).normalized().center()
                 p.translate(c.x(), c.y()); p.rotate(angle); p.translate(-c.x(), -c.y())
             self.draw_shape(p, self.start, end, self.head_len()); p.end()
-            self.last_draw = (QPixmap(self.pix), QPoint(self.start), QPoint(end), self.mode, angle, QColor(self.pen_color), self.pen_style)
+            self.last_draw = (QPixmap(self.pix), QPoint(self.start), QPoint(end), self.mode, angle, QColor(self.pen_color), self.pen_style, self.fill, QColor(self.fill_color))
             self.win.set_image_pix(pix, keep_last=True); QTimer.singleShot(0, self.win.pick_width)
         elif self.mode == 'text':
             text, ok = QInputDialog.getText(self, 'テキスト', '文字を入力')
@@ -334,11 +366,13 @@ class Main(QMainWindow):
         for label, fn in [('開く', self.open_file), ('貼り付け', self.paste_clipboard), ('前の画像', lambda: self.move(-1)), ('次の画像', lambda: self.move(1)), ('戻す', self.undo),
                           ('回転', self.rotate), ('切り取り', self.start_crop),
                           ('線', lambda: self.set_mode('line')), ('文字', lambda: self.set_mode('text')), ('片矢印', lambda: self.set_mode('arrow')), ('両矢印', lambda: self.set_mode('darrow')), ('円', lambda: self.set_mode('ellipse')), ('四角', lambda: self.set_mode('rect')), ('星', lambda: self.set_mode('star')), ('吹き出し', lambda: self.set_mode('balloon')),
-                          ('色', self.pick_color), ('塗りつぶし', lambda: self.set_mode('fill')), ('塗り色', self.pick_fill_color), ('線種', self.pick_style), ('太さ', self.pick_width), ('全体表示', lambda: self.set_zoom(0)), ('保存', self.save), ('名前を付けて保存', self.save_as),
+                          ('色', self.pick_color), ('塗りつぶし', lambda: self.set_mode('fill')), ('塗り色', self.pick_fill_color), ('図形の塗り', self.toggle_fill), ('線種', self.pick_style), ('太さ', self.pick_width), ('全体表示', lambda: self.set_zoom(0)), ('保存', self.save), ('名前を付けて保存', self.save_as),
                           ('再生/停止', self.toggle_play), ('動画カット', self.cut_video)]:
             if label == '色':  # ここから2段目（右端の「…」に隠れないように）
                 self.addToolBarBreak(); tb = QToolBar(); self.addToolBar(tb); tb.setMovable(False)
             a = QAction(label, self); a.triggered.connect(fn); tb.addAction(a)
+            if label == '図形の塗り':
+                a.setCheckable(True); self.fill_action = a
         zoom_w = QWidget(); zl = QHBoxLayout(zoom_w); zl.setContentsMargins(4, 0, 4, 0); zl.setSpacing(2)
         self.zoom_spin = QSpinBox(); self.zoom_spin.setRange(1, 9999); self.zoom_spin.setSingleStep(25); self.zoom_spin.setValue(100); self.zoom_spin.setSuffix('%'); self.zoom_spin.setKeyboardTracking(False)
         self.zoom_spin.valueChanged.connect(lambda v: self.set_zoom_abs(v/100))
@@ -415,7 +449,8 @@ class Main(QMainWindow):
             return
         self.canvas.mode = None if self.canvas.mode == m else m
         self.refresh_cursor()
-        self.statusBar().showMessage(f'モード: {self.canvas.mode or "なし"}')
+        names = {'line':'線','arrow':'片矢印','darrow':'両矢印','ellipse':'円','rect':'四角','star':'星','balloon':'吹き出し','fill':'塗りつぶし','crop':'切り取り','text':'文字'}
+        self.statusBar().showMessage(f'モード: {names.get(self.canvas.mode, "なし")}')
     def _float_text(self, size=None, angle=None):
         c = self.canvas
         if not c.pending_text: return
@@ -442,12 +477,14 @@ class Main(QMainWindow):
             self.canvas.pen_w = v
             c = self.canvas
             if c.last_draw and c.pix and c.last_draw[0].size() == c.pix.size():
-                base, a, b, mode, angle, color, style = c.last_draw
+                base, a, b, mode, angle, color, style, was_fill, was_fill_color = c.last_draw
                 pix = QPixmap(base); p = QPainter(pix)
                 pen = QPen(color, c.eff_width(), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
                 if angle:
                     ctr = QRect(a, b).normalized().center(); p.translate(ctr.x(), ctr.y()); p.rotate(angle); p.translate(-ctr.x(), -ctr.y())
-                old_mode = c.mode; c.mode = mode; c.draw_shape(p, a, b, c.head_len()); c.mode = old_mode; p.end()
+                old_mode, old_fill, old_fc = c.mode, c.fill, c.fill_color
+                c.mode = mode; c.fill = was_fill; c.fill_color = was_fill_color; c.draw_shape(p, a, b, c.head_len())
+                c.mode = old_mode; c.fill = old_fill; c.fill_color = old_fc; p.end()
                 c.set_pix(pix); self.dirty = True
         slider.valueChanged.connect(spin.setValue); spin.valueChanged.connect(slider.setValue); spin.valueChanged.connect(apply_w)
         if dlg.exec() != QDialog.DialogCode.Accepted:
@@ -471,16 +508,19 @@ class Main(QMainWindow):
         self.canvas.zoom = max(0.01, min(self._zoom_cap(), self.canvas.zoom * f))
         self.canvas.update_view(); self.refresh_cursor()  # 拡大率表示はupdate_viewが実表示率に合わせる
     def toggle_fill(self):
-        self.canvas.fill = not self.canvas.fill
-        self.statusBar().showMessage('塗りつぶし: ' + ('ON' if self.canvas.fill else 'OFF'))
+        self.canvas.fill = self.fill_action.isChecked()
+        self.statusBar().showMessage('図形の塗り: ' + ('ON（円・四角・星・吹き出しの中も塗ります）' if self.canvas.fill else 'OFF'))
     def pick_fill_color(self):
         c = QColorDialog.getColor(self.canvas.fill_color, self)
-        if c.isValid(): self.canvas.fill_color = c; self.canvas.fill = True
+        if c.isValid():
+            self.canvas.fill_color = c; self.canvas.fill = True; self.fill_action.setChecked(True)
+            self.statusBar().showMessage('塗り色を選びました（図形の塗り ON）')
     def pick_color(self):
         c = QColorDialog.getColor(self.canvas.pen_color, self)
         if c.isValid(): self.canvas.pen_color = c
     def open_file(self):
-        path, _ = QFileDialog.getOpenFileName(self, '開く', '', '画像・動画 (*.jpg *.jpeg *.png *.bmp *.gif *.webp *.tif *.tiff *.heic *.heif *.avif *.ico *.ppm *.pgm *.tga *.jp2 *.pcx *.mp4 *.mkv *.mov *.avi *.webm *.wmv *.m4v)')
+        filt = '画像・動画 (' + ' '.join('*' + e for e in sorted(IMG | VID)) + ');;すべてのファイル (*.*)'
+        path, _ = QFileDialog.getOpenFileName(self, '開く', '', filt)
         if path: self.load(Path(path))
     def load(self, path):
         if path.suffix.lower() == '.lnk':  # ショートカットは実体を解決
@@ -505,7 +545,7 @@ class Main(QMainWindow):
             pix = QPixmap.fromImage(reader.read())
             if pix.isNull():
                 try:
-                    if path.suffix.lower() in {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}:
+                    if path.suffix.lower() in RAW:
                         import rawpy
                         with rawpy.imread(str(path)) as raw:
                             rgb = raw.postprocess(use_camera_wb=True)
@@ -553,6 +593,9 @@ class Main(QMainWindow):
         if self.canvas.pix:
             self.set_image_pix(self.canvas.pix.transformed(QTransform().rotate(90), Qt.TransformationMode.SmoothTransformation))
     def save(self):
+        if self.current and self.canvas.pix and self.current.suffix.lower() in RAW | {'.heic', '.heif', '.avif'}:
+            QMessageBox.information(self, '保存', 'この形式は元のファイルへ上書き保存できません。「名前を付けて保存」でPNGかJPEGとして保存してください。元のファイルは変更されません。')
+            self.save_as(); return
         if self.current and self.canvas.pix and self.current.suffix.lower() in IMG:
             if self.canvas.pix.save(str(self.current)):
                 self.dirty = False; self.undo_stack = [(px, True) for px, _ in self.undo_stack]; self.statusBar().showMessage('保存しました')

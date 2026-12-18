@@ -589,10 +589,15 @@ class Main(QMainWindow):
         orig_v = 100 - round(orig_alpha/255*100)
         slider.setValue(orig_v); spin.setValue(orig_v)
         row.addWidget(slider, 1); row.addWidget(spin); lay.addLayout(row)
-        preview = QLabel('透け具合の見本（下の文字が透けます）'); preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        preview = QLabel(); preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         preview.setMinimumHeight(44); lay.addWidget(preview)
         btns = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         lay.addWidget(btns); btns.accepted.connect(dlg.accept); btns.rejected.connect(dlg.reject)
+        def set_preview(fc):
+            pm = QPixmap(420, 44); pm.fill(QColor('#ffffff')); pp = QPainter(pm)
+            pp.setPen(QColor('#000000')); pp.drawText(pm.rect(), Qt.AlignmentFlag.AlignCenter, '下の元画像（この文字）が透けて見えます')
+            pp.fillRect(pm.rect(), fc); pp.setPen(QColor('#888888')); pp.drawRect(pm.rect().adjusted(0,0,-1,-1)); pp.end()
+            preview.setPixmap(pm)
         orig_last = self.canvas.last_draw
         def redraw_last(was_fill, fc):
             c = self.canvas
@@ -611,14 +616,14 @@ class Main(QMainWindow):
         def apply_v(v):
             c = self.canvas
             fc = QColor(c.fill_color); fc.setAlpha(255 if v == 0 else round(255*(100-v)/100)); c.fill_color = fc
-            preview.setStyleSheet(f'background-color: rgba({fc.red()},{fc.green()},{fc.blue()},{fc.alpha()}); color: #111111; border: 1px solid #888888;')
+            set_preview(fc)
             if c.last_draw and c.last_draw[3] in ('ellipse','rect','star','balloon'):
                 new_fc = QColor(c.last_draw[8]); new_fc.setAlpha(fc.alpha())
                 redraw_last(True, new_fc); self.dirty = True
             c.update()
         slider.valueChanged.connect(spin.setValue); spin.valueChanged.connect(slider.setValue); spin.valueChanged.connect(apply_v)
         fc0 = self.canvas.fill_color
-        preview.setStyleSheet(f'background-color: rgba({fc0.red()},{fc0.green()},{fc0.blue()},{fc0.alpha()}); color: #111111; border: 1px solid #888888;')
+        set_preview(fc0)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.statusBar().showMessage(f'透過率を{spin.value()}%にしました（0%=しっかり塗る）')
         else:

@@ -91,6 +91,7 @@ class Canvas(QLabel):
             self.start = None; self.cur = None; self.win.set_image_pix(self.pix.copy(r)); self.win.refresh_cursor()
             self.win.statusBar().showMessage('切り取りました')
     def flood_fill(self, pt):
+        base_pix = QPixmap(self.pix)
         img = self.pix.toImage().convertToFormat(QImage.Format.Format_ARGB32)
         if not img.rect().contains(pt): return
         target = img.pixelColor(pt); fill = QColor(self.fill_color)
@@ -185,7 +186,7 @@ class Canvas(QLabel):
                         x += 1; continue
                     x0 = x
                     while x <= bx1 and not seen[srow + x] and not outside[orow + x - bx0]:
-                        x += 1
+                        seen[srow + x] = 1; x += 1
                     if alpha >= 255:
                         data[row + x0 * 4:row + x * 4] = fb * (x - x0)
                     else:
@@ -195,6 +196,7 @@ class Canvas(QLabel):
                             data[o+1] = (fill.green()*alpha + data[o+1]*(255-alpha))//255
                             data[o+2] = (fill.red()*alpha + data[o+2]*(255-alpha))//255
                             data[o+3] = 255
+        self.last_fill = (base_pix, bytes(seen), QColor(fill))
         self.win.set_image_pix(QPixmap.fromImage(img))
         self.win.statusBar().showMessage('塗りつぶしました（「戻す」で戻せます）')
     def mouseMoveEvent(self, e):
@@ -617,9 +619,18 @@ class Main(QMainWindow):
             c = self.canvas
             fc = QColor(c.fill_color); fc.setAlpha(255 if v == 0 else round(255*(100-v)/100)); c.fill_color = fc
             set_preview(fc)
-            if c.last_draw and c.last_draw[3] in ('ellipse','rect','star','balloon'):
-                new_fc = QColor(c.last_draw[8]); new_fc.setAlpha(fc.alpha())
-                redraw_last(True, new_fc); self.dirty = True
+            if getattr(c, 'last_fill', None):
+                base, mask, col = c.last_fill; col = QColor(col); col.setAlpha(fc.alpha())
+                img = base.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+                w, h, bpl = img.width(), img.height(), img.bytesPerLine()
+                ptr = img.bits(); ptr.setsize(img.sizeInBytes()); data = memoryview(ptr); a = col.alpha()
+                for i, m in enumerate(mask):
+                    if m:
+                        o = (i // w) * bpl + (i % w) * 4
+                        data[o] = (col.blue()*a + data[o]*(255-a))//255
+                        data[o+1] = (col.green()*a + data[o+1]*(255-a))//255
+                        data[o+2] = (col.red()*a + data[o+2]*(255-a))//255; data[o+3] = 255
+                c.last_fill = (base, mask, col); c.set_pix(QPixmap.fromImage(img)); self.dirty = True
             c.update()
         slider.valueChanged.connect(spin.setValue); spin.valueChanged.connect(slider.setValue); spin.valueChanged.connect(apply_v)
         fc0 = self.canvas.fill_color

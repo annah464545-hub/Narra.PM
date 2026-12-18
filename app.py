@@ -100,7 +100,7 @@ class Canvas(QLabel):
         w, h, bpl = img.width(), img.height(), img.bytesPerLine()
         ptr = img.bits(); ptr.setsize(img.sizeInBytes()); data = memoryview(ptr)
         tb, tg, tr = target.blue(), target.green(), target.red()
-        fb = bytes((fill.blue(), fill.green(), fill.red(), 255))
+        fb = bytes((fill.blue(), fill.green(), fill.red(), 255)); alpha = fill.alpha()
         seen = bytearray(w * h); stack = [(pt.x(), pt.y())]
         while stack:
             x, y = stack.pop(); row = y * bpl; srow = y * w
@@ -119,7 +119,15 @@ class Canvas(QLabel):
                 x1 += 1
             n = x1 - x0 + 1
             seen[srow + x0:srow + x1 + 1] = b'\x01' * n
-            data[row + x0 * 4:row + (x1 + 1) * 4] = fb * n
+            if alpha >= 255:
+                data[row + x0 * 4:row + (x1 + 1) * 4] = fb * n
+            else:
+                for xx in range(x0, x1 + 1):
+                    o = row + xx * 4
+                    data[o] = (fill.blue()*alpha + data[o]*(255-alpha))//255
+                    data[o+1] = (fill.green()*alpha + data[o+1]*(255-alpha))//255
+                    data[o+2] = (fill.red()*alpha + data[o+2]*(255-alpha))//255
+                    data[o+3] = 255
             for yy in (y - 1, y + 1):
                 if 0 <= yy < h:
                     r2 = yy * bpl; s2 = yy * w; xx = x0
@@ -366,7 +374,7 @@ class Main(QMainWindow):
         for label, fn in [('開く', self.open_file), ('貼り付け', self.paste_clipboard), ('前の画像', lambda: self.move(-1)), ('次の画像', lambda: self.move(1)), ('戻す', self.undo),
                           ('回転', self.rotate), ('切り取り', self.start_crop),
                           ('線', lambda: self.set_mode('line')), ('文字', lambda: self.set_mode('text')), ('片矢印', lambda: self.set_mode('arrow')), ('両矢印', lambda: self.set_mode('darrow')), ('円', lambda: self.set_mode('ellipse')), ('四角', lambda: self.set_mode('rect')), ('星', lambda: self.set_mode('star')), ('吹き出し', lambda: self.set_mode('balloon')),
-                          ('色', self.pick_color), ('塗りつぶし', lambda: self.set_mode('fill')), ('塗り色', self.pick_fill_color), ('図形の塗り', self.toggle_fill), ('線種', self.pick_style), ('太さ', self.pick_width), ('全体表示', lambda: self.set_zoom(0)), ('保存', self.save), ('名前を付けて保存', self.save_as),
+                          ('色', self.pick_color), ('塗りつぶし', lambda: self.set_mode('fill')), ('塗り色', self.pick_fill_color), ('透過率', self.pick_alpha), ('図形の塗り', self.toggle_fill), ('線種', self.pick_style), ('太さ', self.pick_width), ('全体表示', lambda: self.set_zoom(0)), ('保存', self.save), ('名前を付けて保存', self.save_as),
                           ('再生/停止', self.toggle_play), ('動画カット', self.cut_video)]:
             if label == '色':  # ここから2段目（右端の「…」に隠れないように）
                 self.addToolBarBreak(); tb = QToolBar(); self.addToolBar(tb); tb.setMovable(False)
@@ -515,6 +523,10 @@ class Main(QMainWindow):
         if c.isValid():
             self.canvas.fill_color = c; self.canvas.fill = True; self.fill_action.setChecked(True)
             self.statusBar().showMessage('塗り色を選びました（図形の塗り ON）')
+    def pick_alpha(self):
+        v, ok = QInputDialog.getInt(self, '透過率', '透過率（0=しっかり塗る〜100=透明）', 100 - round(self.canvas.fill_color.alpha()/255*100), 0, 100)
+        if ok:
+            c = QColor(self.canvas.fill_color); c.setAlpha(round(255*(100-v)/100)); self.canvas.fill_color = c
     def pick_color(self):
         c = QColorDialog.getColor(self.canvas.pen_color, self)
         if c.isValid(): self.canvas.pen_color = c

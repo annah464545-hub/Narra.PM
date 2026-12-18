@@ -77,6 +77,8 @@ class Canvas(QLabel):
             if not self._crop_drag and r.contains(pt):
                 self._crop_move = (pt, QRect(r))
             return
+        if self.mode == 'fill' and self.pix:
+            self.flood_fill(self._to_img(e.position().toPoint())); return
         if self.mode and self.pix:
             self.start = self._to_img(e.position().toPoint()); self.cur = self.start
         elif self.pix and self.can_pan():
@@ -87,6 +89,21 @@ class Canvas(QLabel):
             r = self.crop_rect.intersected(self.pix.rect()); self.crop_rect = None; self.mode = None
             self.start = None; self.cur = None; self.win.set_image_pix(self.pix.copy(r)); self.win.refresh_cursor()
             self.win.statusBar().showMessage('切り取りました')
+    def flood_fill(self, pt):
+        img = self.pix.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+        if not img.rect().contains(pt): return
+        target = img.pixelColor(pt); fill = QColor(self.pen_color)
+        if target == fill: return
+        from collections import deque
+        q = deque([pt]); seen = set()
+        while q:
+            cur = q.popleft()
+            if (cur.x(), cur.y()) in seen or not img.rect().contains(cur): continue
+            c = img.pixelColor(cur)
+            if abs(c.red()-target.red())>30 or abs(c.green()-target.green())>30 or abs(c.blue()-target.blue())>30: continue
+            seen.add((cur.x(), cur.y())); img.setPixelColor(cur, fill)
+            q.extend([QPoint(cur.x()+1,cur.y()),QPoint(cur.x()-1,cur.y()),QPoint(cur.x(),cur.y()+1),QPoint(cur.x(),cur.y()-1)])
+        self.win.set_image_pix(QPixmap.fromImage(img))
     def mouseMoveEvent(self, e):
         if self.mode == 'crop' and self.crop_rect is not None and self.pix:
             pt = self._to_img(e.position().toPoint()); r = self.crop_rect; tol = max(8, self.pix.width()//50)
@@ -317,7 +334,7 @@ class Main(QMainWindow):
         for label, fn in [('開く', self.open_file), ('貼り付け', self.paste_clipboard), ('前の画像', lambda: self.move(-1)), ('次の画像', lambda: self.move(1)), ('戻す', self.undo),
                           ('回転', self.rotate), ('切り取り', self.start_crop),
                           ('線', lambda: self.set_mode('line')), ('文字', lambda: self.set_mode('text')), ('片矢印', lambda: self.set_mode('arrow')), ('両矢印', lambda: self.set_mode('darrow')), ('円', lambda: self.set_mode('ellipse')), ('四角', lambda: self.set_mode('rect')), ('星', lambda: self.set_mode('star')), ('吹き出し', lambda: self.set_mode('balloon')),
-                          ('色', self.pick_color), ('塗りつぶし', self.toggle_fill), ('線種', self.pick_style), ('太さ', self.pick_width), ('全体表示', lambda: self.set_zoom(0)), ('保存', self.save), ('名前を付けて保存', self.save_as),
+                          ('色', self.pick_color), ('塗りつぶし', lambda: self.set_mode('fill')), ('線種', self.pick_style), ('太さ', self.pick_width), ('全体表示', lambda: self.set_zoom(0)), ('保存', self.save), ('名前を付けて保存', self.save_as),
                           ('再生/停止', self.toggle_play), ('動画カット', self.cut_video)]:
             if label == '色':  # ここから2段目（右端の「…」に隠れないように）
                 self.addToolBarBreak(); tb = QToolBar(); self.addToolBar(tb); tb.setMovable(False)

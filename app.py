@@ -26,7 +26,7 @@ class Canvas(QLabel):
         self.setStyleSheet('background:#111;color:#fff')
         self.pix = None; self.pm = None; self.mode = None; self.start = None; self.cur = None
         self.pen_color = QColor('#ff0000'); self.pen_w = 3; self.pen_style = Qt.PenStyle.SolidLine; self.zoom = 1.0
-        self.pan = QPoint(0, 0); self._pan_from = None; self.shape_angle = 0
+        self.pan = QPoint(0, 0); self._pan_from = None; self.shape_angle = 0; self.fill = False
         self.text_size = None; self.text_angle = 0; self.preview_angle = None; self.preview_text = None; self.pending_text = None; self.mouse_img = None; self.text_pos = None; self._text_drag = None; self.last_draw = None; self.crop_rect = None; self._crop_drag = None; self._crop_move = None; self.crop_aspect = None
     def set_pix(self, pix):
         self.pix = pix; self.update_view()
@@ -220,6 +220,10 @@ class Canvas(QLabel):
         return max(15, min(self.pix.width(), self.pix.height()) // 30) if self.pix else 20
     def draw_shape(self, p, a, b, head):
         r = QRect(a, b).normalized()
+        if getattr(self, 'fill', False) and self.mode in ('ellipse','rect','star','balloon'):
+            p.setBrush(self.pen_color)
+        else:
+            p.setBrush(Qt.BrushStyle.NoBrush)
         if self.mode == 'line':
             p.drawLine(a, b)
         elif self.mode in ('arrow', 'darrow'):
@@ -242,8 +246,7 @@ class Canvas(QLabel):
                 rad = R if i % 2 == 0 else R * 0.45
                 ang = -math.pi / 2 + i * math.pi / 5
                 pts.append(QPoint(int(cx + rad * math.cos(ang)), int(cy + rad * math.sin(ang))))
-            for i in range(len(pts)):
-                p.drawLine(pts[i], pts[(i + 1) % len(pts)])
+            p.drawPolygon(QPolygon(pts))
         elif self.mode == 'balloon':
             # 参照画像に寄せた柔らかい吹き出し: 大きな角丸＋小さな曲線のしっぽ（余分な線なし）
             x, y, w, total_h = float(r.x()), float(r.y()), float(r.width()), float(r.height())
@@ -314,7 +317,7 @@ class Main(QMainWindow):
         for label, fn in [('開く', self.open_file), ('貼り付け', self.paste_clipboard), ('前の画像', lambda: self.move(-1)), ('次の画像', lambda: self.move(1)), ('戻す', self.undo),
                           ('回転', self.rotate), ('切り取り', self.start_crop),
                           ('線', lambda: self.set_mode('line')), ('文字', lambda: self.set_mode('text')), ('片矢印', lambda: self.set_mode('arrow')), ('両矢印', lambda: self.set_mode('darrow')), ('円', lambda: self.set_mode('ellipse')), ('四角', lambda: self.set_mode('rect')), ('星', lambda: self.set_mode('star')), ('吹き出し', lambda: self.set_mode('balloon')),
-                          ('色', self.pick_color), ('線種', self.pick_style), ('太さ', self.pick_width), ('全体表示', lambda: self.set_zoom(0)), ('保存', self.save), ('名前を付けて保存', self.save_as),
+                          ('色', self.pick_color), ('塗りつぶし', self.toggle_fill), ('線種', self.pick_style), ('太さ', self.pick_width), ('全体表示', lambda: self.set_zoom(0)), ('保存', self.save), ('名前を付けて保存', self.save_as),
                           ('再生/停止', self.toggle_play), ('動画カット', self.cut_video)]:
             if label == '色':  # ここから2段目（右端の「…」に隠れないように）
                 self.addToolBarBreak(); tb = QToolBar(); self.addToolBar(tb); tb.setMovable(False)
@@ -450,6 +453,9 @@ class Main(QMainWindow):
             self.fit_zoom(); self.refresh_cursor(); return
         self.canvas.zoom = max(0.01, min(self._zoom_cap(), self.canvas.zoom * f))
         self.canvas.update_view(); self.refresh_cursor()  # 拡大率表示はupdate_viewが実表示率に合わせる
+    def toggle_fill(self):
+        self.canvas.fill = not self.canvas.fill
+        self.statusBar().showMessage('塗りつぶし: ' + ('ON' if self.canvas.fill else 'OFF'))
     def pick_color(self):
         c = QColorDialog.getColor(self.canvas.pen_color, self)
         if c.isValid(): self.canvas.pen_color = c

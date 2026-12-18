@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.12'
+VERSION = '0.1.13'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -28,7 +28,7 @@ class Canvas(QLabel):
         self.pix = None; self.pm = None; self.mode = None; self.start = None; self.cur = None
         self.pen_color = QColor('#ff0000'); self.pen_w = 3; self.pen_style = Qt.PenStyle.SolidLine; self.zoom = 1.0
         self.pan = QPoint(0, 0); self._pan_from = None; self.shape_angle = 0; self.fill = False; self.fill_color = QColor('#ffff00')
-        self.text_size = None; self.text_angle = 0; self.preview_angle = None; self.preview_text = None; self.pending_text = None; self.mouse_img = None; self.text_pos = None; self._text_drag = None; self.last_draw = None; self.crop_rect = None; self._crop_drag = None; self._crop_move = None; self.crop_aspect = None
+        self.text_size = None; self.text_angle = 0; self.preview_angle = None; self.preview_text = None; self.pending_text = None; self.mouse_img = None; self.text_pos = None; self._text_drag = None; self.last_draw = None; self.last_fill = None; self.crop_rect = None; self._crop_drag = None; self._crop_move = None; self.crop_aspect = None
     def set_pix(self, pix):
         self.pix = pix; self.update_view()
     def can_pan(self):
@@ -215,7 +215,7 @@ class Canvas(QLabel):
                 d2[o+2]=(fill.red()*alpha+d2[o+2]*(255-alpha))//255; d2[o+3]=255
         img = img2
         self.last_fill = (base_pix, bytes(seen), QColor(fill))
-        self.win.set_image_pix(QPixmap.fromImage(img))
+        self.win.set_image_pix(QPixmap.fromImage(img), keep_fill=True)
         self.win.statusBar().showMessage('塗りつぶしました（「戻す」で戻せます）')
     def mouseMoveEvent(self, e):
         if self.mode == 'crop' and self.crop_rect is not None and self.pix:
@@ -602,23 +602,17 @@ class Main(QMainWindow):
         # スライダーを動かすと、直前に描いた図形の塗りにもその場で反映する（太さ調整と同じ要領）
         dlg = QDialog(self); dlg.setWindowTitle('透過率')
         lay = QVBoxLayout(dlg)
-        lay.addWidget(QLabel('透過率（0%=しっかり塗る 〜 100%=透明）'))
+        lay.addWidget(QLabel('透過率（0%=しっかり塗る 〜 100%=透明）。塗った直後なら、スライダーで実際の塗った部分が変わります'))
         row = QHBoxLayout(); slider = QSlider(Qt.Orientation.Horizontal); slider.setRange(0, 100)
         spin = QSpinBox(); spin.setRange(0, 100); spin.setSuffix(' %')
         orig_alpha = self.canvas.fill_color.alpha(); orig_dirty = self.dirty
         orig_v = 100 - round(orig_alpha/255*100)
         slider.setValue(orig_v); spin.setValue(orig_v)
         row.addWidget(slider, 1); row.addWidget(spin); lay.addLayout(row)
-        preview = QLabel(); preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        preview.setMinimumHeight(44); lay.addWidget(preview)
         btns = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         lay.addWidget(btns); btns.accepted.connect(dlg.accept); btns.rejected.connect(dlg.reject)
-        def set_preview(fc):
-            pm = QPixmap(420, 44); pm.fill(QColor('#ffffff')); pp = QPainter(pm)
-            pp.setPen(QColor('#000000')); pp.drawText(pm.rect(), Qt.AlignmentFlag.AlignCenter, '下の元画像（この文字）が透けて見えます')
-            pp.fillRect(pm.rect(), fc); pp.setPen(QColor('#888888')); pp.drawRect(pm.rect().adjusted(0,0,-1,-1)); pp.end()
-            preview.setPixmap(pm)
-        orig_last = self.canvas.last_draw
+        orig_last = self.canvas.last_draw; orig_fill = self.canvas.last_fill
+        orig_pix = QPixmap(self.canvas.pix) if self.canvas.pix else None
         def redraw_last(was_fill, fc):
             c = self.canvas
             if not (c.last_draw and c.pix and c.last_draw[0].size() == c.pix.size() and c.last_draw[3] in ('ellipse','rect','star','balloon')):
@@ -636,8 +630,7 @@ class Main(QMainWindow):
         def apply_v(v):
             c = self.canvas
             fc = QColor(c.fill_color); fc.setAlpha(255 if v == 0 else round(255*(100-v)/100)); c.fill_color = fc
-            set_preview(fc)
-            if getattr(c, 'last_fill', None):
+            if c.last_fill and c.pix and c.last_fill[0].size() == c.pix.size() and len(c.last_fill[1]) == c.pix.width() * c.pix.height():
                 base, mask, col = c.last_fill; col = QColor(col); col.setAlpha(fc.alpha())
                 img = base.toImage().convertToFormat(QImage.Format.Format_ARGB32)
                 w, h, bpl = img.width(), img.height(), img.bytesPerLine()
@@ -651,12 +644,12 @@ class Main(QMainWindow):
                 c.last_fill = (base, mask, col); c.set_pix(QPixmap.fromImage(img)); self.dirty = True
             c.update()
         slider.valueChanged.connect(spin.setValue); spin.valueChanged.connect(slider.setValue); spin.valueChanged.connect(apply_v)
-        fc0 = self.canvas.fill_color
-        set_preview(fc0)
         if dlg.exec() == QDialog.DialogCode.Accepted:
             self.statusBar().showMessage(f'透過率を{spin.value()}%にしました（0%=しっかり塗る）')
         else:
             fc = QColor(self.canvas.fill_color); fc.setAlpha(orig_alpha); self.canvas.fill_color = fc
+            self.canvas.last_fill = orig_fill  # キャンセルしたら塗った部分も元に戻す
+            if orig_pix is not None: self.canvas.set_pix(orig_pix)
             if orig_last and orig_last[3] in ('ellipse','rect','star','balloon'):
                 self.canvas.last_draw = orig_last
                 redraw_last(orig_last[7], orig_last[8])
@@ -711,15 +704,16 @@ class Main(QMainWindow):
                 except Exception:
                     pix = QPixmap()
             if pix.isNull(): QMessageBox.warning(self, 'エラー', '画像を開けませんでした'); return
-            self.canvas.pan = QPoint(0, 0); self.undo_stack = []; self.canvas.last_draw = None
+            self.canvas.pan = QPoint(0, 0); self.undo_stack = []; self.canvas.last_draw = None; self.canvas.last_fill = None
             self.canvas.mode = None; self.canvas.crop_rect = None; self.canvas.start = None; self.canvas.cur = None
             self.zoom_spin.blockSignals(True); self.zoom_spin.setValue(100); self.zoom_spin.blockSignals(False); self.refresh_cursor()
             self.canvas.set_pix(pix); self.fit_zoom()
     def move(self, d):
         if self.files and 0 <= self.idx + d < len(self.files) and self.confirm_discard():
             self.idx += d; self.show_file(self.files[self.idx])
-    def set_image_pix(self, pix, keep_last=False):
+    def set_image_pix(self, pix, keep_last=False, keep_fill=False):
         if not keep_last: self.canvas.last_draw = None
+        if not keep_fill: self.canvas.last_fill = None  # 古い塗りを透過率で蘇らせない
         self.canvas.crop_rect = None; self.canvas._crop_drag = None; self.canvas._crop_move = None
         if self.canvas.mode == 'crop':
             self.canvas.mode = None; self.canvas.start = None; self.canvas.cur = None; self.refresh_cursor()
@@ -730,7 +724,7 @@ class Main(QMainWindow):
     def undo(self):
         if self.undo_stack:
             pix, was_dirty = self.undo_stack.pop()
-            self.canvas.last_draw = None
+            self.canvas.last_draw = None; self.canvas.last_fill = None
             self.canvas.set_pix(pix); self.dirty = was_dirty
             self.statusBar().showMessage('編集を1つ戻しました')
         else:
@@ -812,7 +806,7 @@ class Main(QMainWindow):
             if getattr(self, '_text_ctl', None): self._text_ctl.accept()
         self.player.stop(); self.canvas.show(); self.video.hide(); self.seek.hide()
         self.current = None; self.files = []; self.idx = -1; self.undo_stack = []
-        self.canvas.mode = None; self.canvas.crop_rect = None; self.canvas.start = None; self.canvas.cur = None; self.canvas.zoom = 1.0; self.canvas.pan = QPoint(0, 0); self.canvas.last_draw = None
+        self.canvas.mode = None; self.canvas.crop_rect = None; self.canvas.start = None; self.canvas.cur = None; self.canvas.zoom = 1.0; self.canvas.pan = QPoint(0, 0); self.canvas.last_draw = None; self.canvas.last_fill = None
         self.zoom_spin.blockSignals(True); self.zoom_spin.setValue(100); self.zoom_spin.blockSignals(False)
         self.canvas.set_pix(QPixmap.fromImage(img)); self.dirty = True; self.fit_zoom(); self.refresh_cursor()
         self.setWindowTitle(f'Narra.Photo&Movie v{VERSION} - 貼り付け画像')

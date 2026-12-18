@@ -1,14 +1,14 @@
 """Narra.Photo&Movie (Narra.PM) - simple photo/movie viewer & light editor."""
-import math, os, shutil, subprocess, sys
+import bisect, math, os, re, shutil, subprocess, sys
 from pathlib import Path
 from PyQt6.QtCore import Qt, QRect, QPoint, QUrl, QFileInfo, QTimer
 from PyQt6.QtGui import QPixmap, QPainter, QPen, QColor, QFont, QImage, QImageReader, QTransform, QAction, QPolygon, QPainterPath
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QToolBar,
-    QMessageBox, QInputDialog, QColorDialog, QSlider, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QDialog, QSpinBox, QDialogButtonBox, QPlainTextEdit, QLabel as _QL)
+    QMessageBox, QInputDialog, QDockWidget, QTabWidget, QColorDialog, QSlider, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QDialog, QSpinBox, QDialogButtonBox, QPlainTextEdit, QLabel as _QL)
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.13'
+VERSION = '0.1.15'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -19,6 +19,23 @@ def find_ffmpeg():
     for cand in (base / 'ffmpeg.exe', base / 'ffmpeg' / 'ffmpeg.exe', base / 'ffmpeg'):
         if cand.is_file(): return str(cand)
     return shutil.which('ffmpeg')
+
+def _blend_runs(buf, bpl, runs, fill):
+    # 塗る範囲を「行ごとの区間」で受け取り、区間単位で一括ブレンドする。
+    # 1ピクセルずつのPythonループだと大きな写真で数秒固まるため。
+    alpha = fill.alpha()
+    if alpha >= 255:
+        fb = bytes((fill.blue(), fill.green(), fill.red(), 255))
+        for y, x0, x1 in runs:
+            o = y * bpl + x0 * 4; buf[o:o + (x1 - x0 + 1) * 4] = fb * (x1 - x0 + 1)
+        return
+    luts = [bytes((c * alpha + v * (255 - alpha)) // 255 for v in range(256))
+            for c in (fill.blue(), fill.green(), fill.red())]
+    for y, x0, x1 in runs:
+        n = x1 - x0 + 1; o = y * bpl + x0 * 4; end = o + n * 4
+        for ch in range(3):
+            buf[o + ch:end:4] = bytes(buf[o + ch:end:4]).translate(luts[ch])
+        buf[o + 3:end:4] = b'\xff' * n
 
 class Canvas(QLabel):
     def __init__(self, win):
@@ -99,122 +116,104 @@ class Canvas(QLabel):
             self.win.statusBar().showMessage('透過率が100%（透明）のため塗れません。「透過率」で下げてください'); return
         if target == fill:
             self.win.statusBar().showMessage('すでに同じ色です'); return
-        # 1ピクセルずつの探索だと大きい写真で固まるため、行単位（スキャンライン）で塗る
+        # 1ピクセルずつの探索だと大きい写真で数秒固まるため、行ごとの
+        # 「同じ色の区間」を一括で求め、区間同士のつながりで塗る範囲を決める
         w, h, bpl = img.width(), img.height(), img.bytesPerLine()
         ptr = img.bits(); ptr.setsize(img.sizeInBytes()); data = memoryview(ptr)
         tb, tg, tr = target.blue(), target.green(), target.red()
-        fb = bytes((fill.blue(), fill.green(), fill.red(), 255)); alpha = fill.alpha()
-        seen = bytearray(w * h); stack = [(pt.x(), pt.y())]
+        luts = [bytes(1 if abs(v - t) <= 30 else 0 for v in range(256)) for t in (tb, tg, tr)]
+        row_runs = []
+        for y in range(h):
+            row = data[y * bpl:y * bpl + w * 4]; m = None
+            for ch in range(3):
+                i = int.from_bytes(bytes(row[ch::4]).translate(luts[ch]), 'little')
+                m = i if m is None else (m & i)
+            row_runs.append([(mm.start(), mm.end() - 1)
+                             for mm in re.finditer(b'\x01+', m.to_bytes(w, 'little'))])
+        starts = [[r[0] for r in runs] for runs in row_runs]
+        ends = [[r[1] for r in runs] for runs in row_runs]
+        def overlapping(y, x0, x1):
+            # y行で [x0, x1] と重なる区間の番号を返す（上下のつながり判定用）
+            return range(bisect.bisect_left(ends[y], x0),
+                         bisect.bisect_right(starts[y], x1))
+        seed = [i for i, (x0, x1) in enumerate(row_runs[pt.y()]) if x0 <= pt.x() <= x1]
+        if not seed: return
+        visited = {(pt.y(), seed[0])}; stack = [(pt.y(), seed[0])]; comp = []
         bx0 = bx1 = pt.x(); by0 = by1 = pt.y()
         while stack:
-            x, y = stack.pop(); row = y * bpl; srow = y * w
-            if seen[srow + x]: continue
-            o = row + x * 4
-            if abs(data[o]-tb) > 30 or abs(data[o+1]-tg) > 30 or abs(data[o+2]-tr) > 30: continue
-            x0 = x
-            while x0 > 0 and not seen[srow + x0 - 1]:
-                o = row + (x0 - 1) * 4
-                if abs(data[o]-tb) > 30 or abs(data[o+1]-tg) > 30 or abs(data[o+2]-tr) > 30: break
-                x0 -= 1
-            x1 = x
-            while x1 < w - 1 and not seen[srow + x1 + 1]:
-                o = row + (x1 + 1) * 4
-                if abs(data[o]-tb) > 30 or abs(data[o+1]-tg) > 30 or abs(data[o+2]-tr) > 30: break
-                x1 += 1
-            n = x1 - x0 + 1
-            seen[srow + x0:srow + x1 + 1] = b'\x01' * n
+            y, i = stack.pop(); x0, x1 = row_runs[y][i]; comp.append((y, x0, x1))
             bx0 = min(bx0, x0); bx1 = max(bx1, x1); by0 = min(by0, y); by1 = max(by1, y)
-            if alpha >= 255:
-                data[row + x0 * 4:row + (x1 + 1) * 4] = fb * n
-            else:
-                for xx in range(x0, x1 + 1):
-                    o = row + xx * 4
-                    data[o] = (fill.blue()*alpha + data[o]*(255-alpha))//255
-                    data[o+1] = (fill.green()*alpha + data[o+1]*(255-alpha))//255
-                    data[o+2] = (fill.red()*alpha + data[o+2]*(255-alpha))//255
-                    data[o+3] = 255
             for yy in (y - 1, y + 1):
                 if 0 <= yy < h:
-                    r2 = yy * bpl; s2 = yy * w; xx = x0
-                    while xx <= x1:
-                        if not seen[s2 + xx]:
-                            o = r2 + xx * 4
-                            if abs(data[o]-tb) <= 30 and abs(data[o+1]-tg) <= 30 and abs(data[o+2]-tr) <= 30:
-                                stack.append((xx, yy)); xx += 1
-                                while xx <= x1 and not seen[s2 + xx]:
-                                    o = r2 + xx * 4
-                                    if abs(data[o]-tb) > 30 or abs(data[o+1]-tg) > 30 or abs(data[o+2]-tr) > 30: break
-                                    xx += 1
-                                continue
-                        xx += 1
+                    for j in overlapping(yy, x0, x1):
+                        if (yy, j) not in visited:
+                            visited.add((yy, j)); stack.append((yy, j))
         # 線で囲まれた内側を塗った場合、内側の文字など色の違う部分は同色の
         # 探索では届かずに残り、透過率0%でも透けて見えてしまう。塗れた範囲に
         # 囲まれた「穴」も同じ塗り方で埋める。塗れた範囲が画像の端に触れて
         # いる場合（空や背景を塗った場合など）は、囲まれた内側ではないので
         # 穴埋めはしない。
         if bx0 > 0 and by0 > 0 and bx1 < w - 1 and by1 < h - 1:
-            bw = bx1 - bx0 + 1
-            outside = bytearray(bw * (by1 - by0 + 1))
-            stack = ([(x, by0) for x in range(bx0, bx1 + 1)]
-                     + [(x, by1) for x in range(bx0, bx1 + 1)]
-                     + [(bx0, y) for y in range(by0, by1 + 1)]
-                     + [(bx1, y) for y in range(by0, by1 + 1)])
+            comp.sort()
+            gaps = {}  # 行 -> 塗れた区間の「すき間」の区間リスト
+            ci = 0
+            for y in range(by0, by1 + 1):
+                cur = bx0; row_gaps = []
+                while ci < len(comp) and comp[ci][0] == y:
+                    _, x0, x1 = comp[ci]; ci += 1
+                    if x0 > cur: row_gaps.append((cur, x0 - 1))
+                    cur = max(cur, x1 + 1)
+                if cur <= bx1: row_gaps.append((cur, bx1))
+                gaps[y] = row_gaps
+            # 範囲のふちに接するすき間は「外側」。それ以外が囲まれた穴
+            outside = set(); stack = []
+            for y in range(by0, by1 + 1):
+                for i, (x0, x1) in enumerate(gaps[y]):
+                    if y in (by0, by1) or x0 == bx0 or x1 == bx1:
+                        outside.add((y, i)); stack.append((y, i))
+            gap_starts = {y: [g[0] for g in gaps[y]] for y in gaps}
+            gap_ends = {y: [g[1] for g in gaps[y]] for y in gaps}
             while stack:
-                x, y = stack.pop(); srow = y * w; orow = (y - by0) * bw
-                if seen[srow + x] or outside[orow + x - bx0]: continue
-                x0 = x
-                while x0 > bx0 and not seen[srow + x0 - 1] and not outside[orow + x0 - 1 - bx0]:
-                    x0 -= 1
-                x1 = x
-                while x1 < bx1 and not seen[srow + x1 + 1] and not outside[orow + x1 + 1 - bx0]:
-                    x1 += 1
-                outside[orow + x0 - bx0:orow + x1 - bx0 + 1] = b'\x01' * (x1 - x0 + 1)
+                y, i = stack.pop(); x0, x1 = gaps[y][i]
                 for yy in (y - 1, y + 1):
                     if by0 <= yy <= by1:
-                        r2 = yy * w; o2 = (yy - by0) * bw; xx = x0
-                        while xx <= x1:
-                            if not seen[r2 + xx] and not outside[o2 + xx - bx0]:
-                                stack.append((xx, yy)); xx += 1
-                                while xx <= x1 and not seen[r2 + xx] and not outside[o2 + xx - bx0]:
-                                    xx += 1
-                                continue
-                            xx += 1
+                        for j in range(bisect.bisect_left(gap_ends[yy], x0),
+                                       bisect.bisect_right(gap_starts[yy], x1)):
+                            if (yy, j) not in outside:
+                                outside.add((yy, j)); stack.append((yy, j))
             for y in range(by0, by1 + 1):
-                row = y * bpl; srow = y * w; orow = (y - by0) * bw; x = bx0
-                while x <= bx1:
-                    if seen[srow + x] or outside[orow + x - bx0]:
-                        x += 1; continue
-                    x0 = x
-                    while x <= bx1 and not seen[srow + x] and not outside[orow + x - bx0]:
-                        seen[srow + x] = 1; x += 1
-                    if alpha >= 255:
-                        data[row + x0 * 4:row + x * 4] = fb * (x - x0)
-                    else:
-                        for xx in range(x0, x):
-                            o = row + xx * 4
-                            data[o] = (fill.blue()*alpha + data[o]*(255-alpha))//255
-                            data[o+1] = (fill.green()*alpha + data[o+1]*(255-alpha))//255
-                            data[o+2] = (fill.red()*alpha + data[o+2]*(255-alpha))//255
-                            data[o+3] = 255
-        # 境界のぼやけたピクセルも塗る（最初の塗りで縁が透けて見える対策）
+                for i, (x0, x1) in enumerate(gaps[y]):
+                    if (y, i) not in outside:
+                        comp.append((y, x0, x1))
+        # 境界のぼやけたピクセル（アンチエイリアスの縁）も塗る。ただし
+        # 囲んでいる線そのもの（元の色と大きく違うピクセル）までは塗らない
+        # ので、線が1ピクセルずつ削れて細くなることはない。
+        seen = bytearray(w * h)
+        for y, x0, x1 in comp:
+            seen[y * w + x0:y * w + x1 + 1] = b'\x01' * (x1 - x0 + 1)
         dil = bytearray(seen)
-        for y in range(h):
-            for x in range(w):
-                if seen[y*w+x]:
-                    for dx,dy in ((1,0),(-1,0),(0,1),(0,-1)):
-                        nx,ny=x+dx,y+dy
-                        if 0<=nx<w and 0<=ny<h: dil[ny*w+nx]=1
-        seen = dil
-        img2 = base_pix.toImage().convertToFormat(QImage.Format.Format_ARGB32)
-        ptr2 = img2.bits(); ptr2.setsize(img2.sizeInBytes()); d2 = memoryview(ptr2)
-        for i,m in enumerate(seen):
-            if m:
-                o=(i//w)*bpl+(i%w)*4
-                d2[o]=(fill.blue()*alpha+d2[o]*(255-alpha))//255
-                d2[o+1]=(fill.green()*alpha+d2[o+1]*(255-alpha))//255
-                d2[o+2]=(fill.red()*alpha+d2[o+2]*(255-alpha))//255; d2[o+3]=255
-        img = img2
-        self.last_fill = (base_pix, bytes(seen), QColor(fill))
+        row_mask = (1 << (8 * w)) - 1  # 右端からあふれた分を捨てる
+        y_lo, y_hi = max(0, by0 - 1), min(h - 1, by1 + 1)
+        for y in range(y_lo, y_hi + 1):
+            i = int.from_bytes(bytes(seen[y * w:(y + 1) * w]), 'little')
+            d = i | (i << 8) | (i >> 8)
+            if y > 0: d |= int.from_bytes(bytes(seen[(y - 1) * w:y * w]), 'little')
+            if y < h - 1: d |= int.from_bytes(bytes(seen[(y + 1) * w:(y + 2) * w]), 'little')
+            d &= row_mask
+            dil[y * w:(y + 1) * w] = d.to_bytes(w, 'little')
+            cand = (d ^ i).to_bytes(w, 'little')  # 新しく増えた境界候補だけ
+            for m in re.finditer(b'\x01', cand):
+                x = m.start(); o = y * bpl + x * 4
+                if abs(data[o]-tb) > 160 or abs(data[o+1]-tg) > 160 or abs(data[o+2]-tr) > 160:
+                    dil[y * w + x] = 0  # 線そのものは塗らない
+        runs = []
+        for y in range(y_lo, y_hi + 1):
+            runs += [(y, m.start(), m.end() - 1)
+                     for m in re.finditer(b'\x01+', bytes(dil[y * w:(y + 1) * w]))]
+        img = base_pix.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+        ptr = img.bits(); ptr.setsize(img.sizeInBytes()); data = memoryview(ptr)
+        buf = bytearray(data); _blend_runs(buf, img.bytesPerLine(), runs, fill); data[:] = buf
+        self.last_fill = (base_pix, runs, QColor(fill))
         self.win.set_image_pix(QPixmap.fromImage(img), keep_fill=True)
         self.win.statusBar().showMessage('塗りつぶしました（「戻す」で戻せます）')
     def mouseMoveEvent(self, e):
@@ -445,15 +444,25 @@ class Main(QMainWindow):
         self.setCentralWidget(central)
         tb = QToolBar(); self.addToolBar(tb); tb.setMovable(False)
         for label, fn in [('開く', self.open_file), ('貼り付け', self.paste_clipboard), ('前の画像', lambda: self.move(-1)), ('次の画像', lambda: self.move(1)), ('戻す', self.undo),
-                          ('回転', self.rotate), ('切り取り', self.start_crop),
-                          ('線', lambda: self.set_mode('line')), ('文字', lambda: self.set_mode('text')), ('片矢印', lambda: self.set_mode('arrow')), ('両矢印', lambda: self.set_mode('darrow')), ('円', lambda: self.set_mode('ellipse')), ('四角', lambda: self.set_mode('rect')), ('星', lambda: self.set_mode('star')), ('吹き出し', lambda: self.set_mode('balloon')),
-                          ('色', self.pick_color), ('塗りつぶし', lambda: self.set_mode('fill')), ('塗り色', self.pick_fill_color), ('透過率', self.pick_alpha), ('線種', self.pick_style), ('太さ', self.pick_width), ('全体表示', lambda: self.set_zoom(0)), ('保存', self.save), ('名前を付けて保存', self.save_as),
-                          ('再生/停止', self.toggle_play), ('動画カット', self.cut_video)]:
-            if label == '色':  # ここから2段目（右端の「…」に隠れないように）
-                self.addToolBarBreak(); tb = QToolBar(); self.addToolBar(tb); tb.setMovable(False)
+                          ('回転', self.rotate), ('切り取り', self.start_crop), ('全体表示', lambda: self.set_zoom(0)),
+                          ('保存', self.save), ('名前を付けて保存', self.save_as)]:
             a = QAction(label, self); a.triggered.connect(fn); tb.addAction(a)
-            if label == '図形の塗り':
-                a.setCheckable(True); self.fill_action = a
+        # 右側の操作パネル（別窓にもできる）
+        tabs = QTabWidget()
+        def panel(items):
+            w = QWidget(); lay = QVBoxLayout(w)
+            for label, fn in items:
+                b = QPushButton(label); b.clicked.connect(fn); lay.addWidget(b)
+            lay.addStretch(1); return w
+        tabs.addTab(panel([('線', lambda: self.set_mode('line')), ('片矢印', lambda: self.set_mode('arrow')), ('両矢印', lambda: self.set_mode('darrow')),
+                           ('円', lambda: self.set_mode('ellipse')), ('四角', lambda: self.set_mode('rect')), ('星', lambda: self.set_mode('star')),
+                           ('吹き出し', lambda: self.set_mode('balloon')), ('色', self.pick_color), ('線種', self.pick_style), ('太さ', self.pick_width),
+                           ('塗りつぶし', lambda: self.set_mode('fill')), ('塗り色', self.pick_fill_color), ('透過率', self.pick_alpha)]), '描画')
+        tabs.addTab(panel([('文字', lambda: self.set_mode('text')), ('色', self.pick_color)]), '文字')
+        tabs.addTab(panel([('再生/停止', self.toggle_play), ('動画カット', self.cut_video)]), '動画')
+        dock = QDockWidget('操作パネル', self); dock.setWidget(tabs)
+        dock.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetMovable | QDockWidget.DockWidgetFeature.DockWidgetFloatable)
+        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
         zoom_w = QWidget(); zl = QHBoxLayout(zoom_w); zl.setContentsMargins(4, 0, 4, 0); zl.setSpacing(2)
         self.zoom_spin = QSpinBox(); self.zoom_spin.setRange(1, 9999); self.zoom_spin.setSingleStep(25); self.zoom_spin.setValue(100); self.zoom_spin.setSuffix('%'); self.zoom_spin.setKeyboardTracking(False)
         self.zoom_spin.valueChanged.connect(lambda v: self.set_zoom_abs(v/100))
@@ -630,18 +639,12 @@ class Main(QMainWindow):
         def apply_v(v):
             c = self.canvas
             fc = QColor(c.fill_color); fc.setAlpha(255 if v == 0 else round(255*(100-v)/100)); c.fill_color = fc
-            if c.last_fill and c.pix and c.last_fill[0].size() == c.pix.size() and len(c.last_fill[1]) == c.pix.width() * c.pix.height():
-                base, mask, col = c.last_fill; col = QColor(col); col.setAlpha(fc.alpha())
+            if c.last_fill and c.pix and c.last_fill[0].size() == c.pix.size():
+                base, runs, col = c.last_fill; col = QColor(col); col.setAlpha(fc.alpha())
                 img = base.toImage().convertToFormat(QImage.Format.Format_ARGB32)
-                w, h, bpl = img.width(), img.height(), img.bytesPerLine()
-                ptr = img.bits(); ptr.setsize(img.sizeInBytes()); data = memoryview(ptr); a = col.alpha()
-                for i, m in enumerate(mask):
-                    if m:
-                        o = (i // w) * bpl + (i % w) * 4
-                        data[o] = (col.blue()*a + data[o]*(255-a))//255
-                        data[o+1] = (col.green()*a + data[o+1]*(255-a))//255
-                        data[o+2] = (col.red()*a + data[o+2]*(255-a))//255; data[o+3] = 255
-                c.last_fill = (base, mask, col); c.set_pix(QPixmap.fromImage(img)); self.dirty = True
+                ptr = img.bits(); ptr.setsize(img.sizeInBytes()); data = memoryview(ptr)
+                buf = bytearray(data); _blend_runs(buf, img.bytesPerLine(), runs, col); data[:] = buf
+                c.last_fill = (base, runs, col); c.set_pix(QPixmap.fromImage(img)); self.dirty = True
             c.update()
         slider.valueChanged.connect(spin.setValue); spin.valueChanged.connect(slider.setValue); spin.valueChanged.connect(apply_v)
         if dlg.exec() == QDialog.DialogCode.Accepted:

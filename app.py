@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.11'
+VERSION = '0.1.12'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -104,6 +104,7 @@ class Canvas(QLabel):
         tb, tg, tr = target.blue(), target.green(), target.red()
         fb = bytes((fill.blue(), fill.green(), fill.red(), 255)); alpha = fill.alpha()
         seen = bytearray(w * h); stack = [(pt.x(), pt.y())]
+        bx0 = bx1 = pt.x(); by0 = by1 = pt.y()
         while stack:
             x, y = stack.pop(); row = y * bpl; srow = y * w
             if seen[srow + x]: continue
@@ -121,6 +122,7 @@ class Canvas(QLabel):
                 x1 += 1
             n = x1 - x0 + 1
             seen[srow + x0:srow + x1 + 1] = b'\x01' * n
+            bx0 = min(bx0, x0); bx1 = max(bx1, x1); by0 = min(by0, y); by1 = max(by1, y)
             if alpha >= 255:
                 data[row + x0 * 4:row + (x1 + 1) * 4] = fb * n
             else:
@@ -144,6 +146,55 @@ class Canvas(QLabel):
                                     xx += 1
                                 continue
                         xx += 1
+        # 線で囲まれた内側を塗った場合、内側の文字など色の違う部分は同色の
+        # 探索では届かずに残り、透過率0%でも透けて見えてしまう。塗れた範囲に
+        # 囲まれた「穴」も同じ塗り方で埋める。塗れた範囲が画像の端に触れて
+        # いる場合（空や背景を塗った場合など）は、囲まれた内側ではないので
+        # 穴埋めはしない。
+        if bx0 > 0 and by0 > 0 and bx1 < w - 1 and by1 < h - 1:
+            bw = bx1 - bx0 + 1
+            outside = bytearray(bw * (by1 - by0 + 1))
+            stack = ([(x, by0) for x in range(bx0, bx1 + 1)]
+                     + [(x, by1) for x in range(bx0, bx1 + 1)]
+                     + [(bx0, y) for y in range(by0, by1 + 1)]
+                     + [(bx1, y) for y in range(by0, by1 + 1)])
+            while stack:
+                x, y = stack.pop(); srow = y * w; orow = (y - by0) * bw
+                if seen[srow + x] or outside[orow + x - bx0]: continue
+                x0 = x
+                while x0 > bx0 and not seen[srow + x0 - 1] and not outside[orow + x0 - 1 - bx0]:
+                    x0 -= 1
+                x1 = x
+                while x1 < bx1 and not seen[srow + x1 + 1] and not outside[orow + x1 + 1 - bx0]:
+                    x1 += 1
+                outside[orow + x0 - bx0:orow + x1 - bx0 + 1] = b'\x01' * (x1 - x0 + 1)
+                for yy in (y - 1, y + 1):
+                    if by0 <= yy <= by1:
+                        r2 = yy * w; o2 = (yy - by0) * bw; xx = x0
+                        while xx <= x1:
+                            if not seen[r2 + xx] and not outside[o2 + xx - bx0]:
+                                stack.append((xx, yy)); xx += 1
+                                while xx <= x1 and not seen[r2 + xx] and not outside[o2 + xx - bx0]:
+                                    xx += 1
+                                continue
+                            xx += 1
+            for y in range(by0, by1 + 1):
+                row = y * bpl; srow = y * w; orow = (y - by0) * bw; x = bx0
+                while x <= bx1:
+                    if seen[srow + x] or outside[orow + x - bx0]:
+                        x += 1; continue
+                    x0 = x
+                    while x <= bx1 and not seen[srow + x] and not outside[orow + x - bx0]:
+                        x += 1
+                    if alpha >= 255:
+                        data[row + x0 * 4:row + x * 4] = fb * (x - x0)
+                    else:
+                        for xx in range(x0, x):
+                            o = row + xx * 4
+                            data[o] = (fill.blue()*alpha + data[o]*(255-alpha))//255
+                            data[o+1] = (fill.green()*alpha + data[o+1]*(255-alpha))//255
+                            data[o+2] = (fill.red()*alpha + data[o+2]*(255-alpha))//255
+                            data[o+3] = 255
         self.win.set_image_pix(QPixmap.fromImage(img))
         self.win.statusBar().showMessage('塗りつぶしました（「戻す」で戻せます）')
     def mouseMoveEvent(self, e):

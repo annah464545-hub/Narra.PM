@@ -457,7 +457,7 @@ class Main(QMainWindow):
         tabs.addTab(panel([('線', lambda: self.set_mode('line')), ('片矢印', lambda: self.set_mode('arrow')), ('両矢印', lambda: self.set_mode('darrow')),
                            ('円', lambda: self.set_mode('ellipse')), ('四角', lambda: self.set_mode('rect')), ('星', lambda: self.set_mode('star')),
                            ('吹き出し', lambda: self.set_mode('balloon')), ('色', self.pick_color), ('線種', self.pick_style), ('太さ', self.pick_width),
-                           ('塗りつぶし', lambda: self.set_mode('fill')), ('塗り色', self.pick_fill_color), ('透過率', self.pick_alpha)]), '描画')
+                           ('塗りつぶし', lambda: self.set_mode('fill')), ('透過率', self.pick_alpha)]), '描画')
         tabs.addTab(panel([('文字', lambda: self.set_mode('text')), ('色', self.pick_color)]), '文字')
         tabs.addTab(panel([('再生/停止', self.toggle_play), ('動画カット', self.cut_video)]), '動画')
         dock = QDockWidget('操作パネル', self); dock.setWidget(tabs)
@@ -659,7 +659,9 @@ class Main(QMainWindow):
             self.dirty = orig_dirty; self.canvas.update()
     def pick_color(self):
         c = QColorDialog.getColor(self.canvas.pen_color, self)
-        if c.isValid(): self.canvas.pen_color = c
+        if c.isValid():
+            self.canvas.pen_color = c
+            fc = QColor(c); fc.setAlpha(self.canvas.fill_color.alpha()); self.canvas.fill_color = fc
     def open_file(self):
         filt = '画像・動画 (' + ' '.join('*' + e for e in sorted(IMG | VID)) + ');;すべてのファイル (*.*)'
         path, _ = QFileDialog.getOpenFileName(self, '開く', '', filt)

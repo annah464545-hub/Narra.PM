@@ -559,7 +559,7 @@ class Main(QMainWindow):
             c.set_pix(pix)
         def apply_v(v):
             c = self.canvas
-            fc = QColor(c.fill_color); fc.setAlpha(round(255*(100-v)/100)); c.fill_color = fc
+            fc = QColor(c.fill_color); fc.setAlpha(255 if v == 0 else round(255*(100-v)/100)); c.fill_color = fc
             preview.setStyleSheet(f'background-color: rgba({fc.red()},{fc.green()},{fc.blue()},{fc.alpha()}); color: #111111; border: 1px solid #888888;')
             if c.last_draw and c.last_draw[3] in ('ellipse','rect','star','balloon'):
                 new_fc = QColor(c.last_draw[8]); new_fc.setAlpha(fc.alpha())

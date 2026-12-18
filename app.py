@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.17'
+VERSION = '0.1.18'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -454,7 +454,7 @@ class Main(QMainWindow):
             for label, fn in items:
                 b = QPushButton(label); b.clicked.connect(fn); lay.addWidget(b)
             lay.addStretch(1); return w
-        tabs.addTab(panel([('線', self.pick_line), ('図形', self.pick_shape), ('色', self.pick_color), ('線種', self.pick_style), ('太さ', self.pick_width),
+        tabs.addTab(panel([('╱ 線', lambda: self.set_mode('line')), ('↗ 片矢印', lambda: self.set_mode('arrow')), ('↔ 両矢印', lambda: self.set_mode('darrow')), ('○ 円', lambda: self.set_mode('ellipse')), ('□ 四角', lambda: self.set_mode('rect')), ('☆ 星', lambda: self.set_mode('star')), ('💬 吹き出し', lambda: self.set_mode('balloon')), ('色', self.pick_color), ('線種', self.pick_style), ('太さ', self.pick_width),
                            ('塗りつぶし', lambda: self.set_mode('fill')), ('透過率', self.pick_alpha)]), '描画')
         tabs.addTab(panel([('文字', lambda: self.set_mode('text')), ('色', self.pick_color)]), '文字')
         tabs.addTab(panel([('再生/停止', self.toggle_play), ('動画カット', self.cut_video)]), '動画')

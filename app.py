@@ -4,11 +4,11 @@ from pathlib import Path
 from PyQt6.QtCore import Qt, QRect, QPoint, QUrl, QFileInfo, QTimer
 from PyQt6.QtGui import QPixmap, QPainter, QPen, QColor, QFont, QImage, QImageReader, QTransform, QAction, QPolygon, QPainterPath
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QToolBar,
-    QMessageBox, QInputDialog, QDockWidget, QTabWidget, QColorDialog, QSlider, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QDialog, QSpinBox, QDialogButtonBox, QPlainTextEdit, QLabel as _QL)
+    QMessageBox, QInputDialog, QDockWidget, QTabWidget, QTreeWidget, QTreeWidgetItem, QColorDialog, QSlider, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QDialog, QSpinBox, QDialogButtonBox, QPlainTextEdit, QLabel as _QL)
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.18'
+VERSION = '0.1.19'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -454,8 +454,21 @@ class Main(QMainWindow):
             for label, fn in items:
                 b = QPushButton(label); b.clicked.connect(fn); lay.addWidget(b)
             lay.addStretch(1); return w
-        tabs.addTab(panel([('╱ 線', lambda: self.set_mode('line')), ('↗ 片矢印', lambda: self.set_mode('arrow')), ('↔ 両矢印', lambda: self.set_mode('darrow')), ('○ 円', lambda: self.set_mode('ellipse')), ('□ 四角', lambda: self.set_mode('rect')), ('☆ 星', lambda: self.set_mode('star')), ('💬 吹き出し', lambda: self.set_mode('balloon')), ('色', self.pick_color), ('線種', self.pick_style), ('太さ', self.pick_width),
-                           ('塗りつぶし', lambda: self.set_mode('fill')), ('透過率', self.pick_alpha)]), '描画')
+        tree = QTreeWidget(); tree.setHeaderHidden(True)
+        def node(parent, label, fn=None):
+            it = QTreeWidgetItem(parent, [label]); it.setData(0, Qt.ItemDataRole.UserRole, fn); return it
+        root = node(tree, '描画')
+        ln = node(root, '線')
+        node(ln, '╱ 線', lambda: self.set_mode('line')); node(ln, '↗ 片矢印', lambda: self.set_mode('arrow')); node(ln, '↔ 両矢印', lambda: self.set_mode('darrow'))
+        node(ln, '線種', self.pick_style); node(ln, '太さ', self.pick_width); node(ln, '色', self.pick_color)
+        sh = node(root, '図形')
+        node(sh, '○ 円', lambda: self.set_mode('ellipse')); node(sh, '□ 四角', lambda: self.set_mode('rect')); node(sh, '☆ 星', lambda: self.set_mode('star')); node(sh, '💬 吹き出し', lambda: self.set_mode('balloon'))
+        node(sh, '線種', self.pick_style); node(sh, '太さ', self.pick_width); node(sh, '色', self.pick_color)
+        fl = node(root, '塗りつぶし')
+        node(fl, '塗りつぶし', lambda: self.set_mode('fill')); node(fl, '色', self.pick_color); node(fl, '透過率', self.pick_alpha)
+        tree.expandAll()
+        tree.itemClicked.connect(lambda it, col: (it.data(0, Qt.ItemDataRole.UserRole) or (lambda: None))())
+        tabs.addTab(tree, '描画')
         tabs.addTab(panel([('文字', lambda: self.set_mode('text')), ('色', self.pick_color)]), '文字')
         tabs.addTab(panel([('再生/停止', self.toggle_play), ('動画カット', self.cut_video)]), '動画')
         dock = QDockWidget('操作パネル', self); dock.setWidget(tabs)

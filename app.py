@@ -196,6 +196,24 @@ class Canvas(QLabel):
                             data[o+1] = (fill.green()*alpha + data[o+1]*(255-alpha))//255
                             data[o+2] = (fill.red()*alpha + data[o+2]*(255-alpha))//255
                             data[o+3] = 255
+        # 境界のぼやけたピクセルも塗る（最初の塗りで縁が透けて見える対策）
+        dil = bytearray(seen)
+        for y in range(h):
+            for x in range(w):
+                if seen[y*w+x]:
+                    for dx,dy in ((1,0),(-1,0),(0,1),(0,-1)):
+                        nx,ny=x+dx,y+dy
+                        if 0<=nx<w and 0<=ny<h: dil[ny*w+nx]=1
+        seen = dil
+        img2 = base_pix.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+        ptr2 = img2.bits(); ptr2.setsize(img2.sizeInBytes()); d2 = memoryview(ptr2)
+        for i,m in enumerate(seen):
+            if m:
+                o=(i//w)*bpl+(i%w)*4
+                d2[o]=(fill.blue()*alpha+d2[o]*(255-alpha))//255
+                d2[o+1]=(fill.green()*alpha+d2[o+1]*(255-alpha))//255
+                d2[o+2]=(fill.red()*alpha+d2[o+2]*(255-alpha))//255; d2[o+3]=255
+        img = img2
         self.last_fill = (base_pix, bytes(seen), QColor(fill))
         self.win.set_image_pix(QPixmap.fromImage(img))
         self.win.statusBar().showMessage('塗りつぶしました（「戻す」で戻せます）')

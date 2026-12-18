@@ -427,7 +427,7 @@ class Main(QMainWindow):
         for label, fn in [('開く', self.open_file), ('貼り付け', self.paste_clipboard), ('前の画像', lambda: self.move(-1)), ('次の画像', lambda: self.move(1)), ('戻す', self.undo),
                           ('回転', self.rotate), ('切り取り', self.start_crop),
                           ('線', lambda: self.set_mode('line')), ('文字', lambda: self.set_mode('text')), ('片矢印', lambda: self.set_mode('arrow')), ('両矢印', lambda: self.set_mode('darrow')), ('円', lambda: self.set_mode('ellipse')), ('四角', lambda: self.set_mode('rect')), ('星', lambda: self.set_mode('star')), ('吹き出し', lambda: self.set_mode('balloon')),
-                          ('色', self.pick_color), ('塗りつぶし', lambda: self.set_mode('fill')), ('塗り色', self.pick_fill_color), ('透過率', self.pick_alpha), ('図形の塗り', self.toggle_fill), ('線種', self.pick_style), ('太さ', self.pick_width), ('全体表示', lambda: self.set_zoom(0)), ('保存', self.save), ('名前を付けて保存', self.save_as),
+                          ('色', self.pick_color), ('塗りつぶし', lambda: self.set_mode('fill')), ('塗り色', self.pick_fill_color), ('透過率', self.pick_alpha), ('線種', self.pick_style), ('太さ', self.pick_width), ('全体表示', lambda: self.set_zoom(0)), ('保存', self.save), ('名前を付けて保存', self.save_as),
                           ('再生/停止', self.toggle_play), ('動画カット', self.cut_video)]:
             if label == '色':  # ここから2段目（右端の「…」に隠れないように）
                 self.addToolBarBreak(); tb = QToolBar(); self.addToolBar(tb); tb.setMovable(False)
@@ -576,8 +576,8 @@ class Main(QMainWindow):
         c = QColorDialog.getColor(self.canvas.fill_color, self)
         if c.isValid():
             c.setAlpha(old_alpha)  # 色を選び直しても透過率は保つ
-            self.canvas.fill_color = c; self.canvas.fill = True; self.fill_action.setChecked(True)
-            self.statusBar().showMessage(f'塗り色を選びました（図形の塗り ON・透過率{100 - round(old_alpha/255*100)}%）')
+            self.canvas.fill_color = c; self.canvas.fill = False
+            self.statusBar().showMessage(f'塗り色を選びました（透過率{100 - round(old_alpha/255*100)}%）')
     def pick_alpha(self):
         # スライダーを動かすと、直前に描いた図形の塗りにもその場で反映する（太さ調整と同じ要領）
         dlg = QDialog(self); dlg.setWindowTitle('透過率')

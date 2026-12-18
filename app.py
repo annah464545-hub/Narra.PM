@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.10'
+VERSION = '0.1.11'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -94,6 +94,8 @@ class Canvas(QLabel):
         img = self.pix.toImage().convertToFormat(QImage.Format.Format_ARGB32)
         if not img.rect().contains(pt): return
         target = img.pixelColor(pt); fill = QColor(self.fill_color)
+        if fill.alpha() <= 0:
+            self.win.statusBar().showMessage('透過率が100%（透明）のため塗れません。「透過率」で下げてください'); return
         if target == fill:
             self.win.statusBar().showMessage('すでに同じ色です'); return
         # 1ピクセルずつの探索だと大きい写真で固まるため、行単位（スキャンライン）で塗る
@@ -519,14 +521,61 @@ class Main(QMainWindow):
         self.canvas.fill = self.fill_action.isChecked()
         self.statusBar().showMessage('図形の塗り: ' + ('ON（円・四角・星・吹き出しの中も塗ります）' if self.canvas.fill else 'OFF'))
     def pick_fill_color(self):
+        old_alpha = self.canvas.fill_color.alpha()
         c = QColorDialog.getColor(self.canvas.fill_color, self)
         if c.isValid():
+            c.setAlpha(old_alpha)  # 色を選び直しても透過率は保つ
             self.canvas.fill_color = c; self.canvas.fill = True; self.fill_action.setChecked(True)
-            self.statusBar().showMessage('塗り色を選びました（図形の塗り ON）')
+            self.statusBar().showMessage(f'塗り色を選びました（図形の塗り ON・透過率{100 - round(old_alpha/255*100)}%）')
     def pick_alpha(self):
-        v, ok = QInputDialog.getInt(self, '透過率', '透過率（0=しっかり塗る〜100=透明）', 100 - round(self.canvas.fill_color.alpha()/255*100), 0, 100)
-        if ok:
-            c = QColor(self.canvas.fill_color); c.setAlpha(round(255*(100-v)/100)); self.canvas.fill_color = c
+        # スライダーを動かすと、直前に描いた図形の塗りにもその場で反映する（太さ調整と同じ要領）
+        dlg = QDialog(self); dlg.setWindowTitle('透過率')
+        lay = QVBoxLayout(dlg)
+        lay.addWidget(QLabel('透過率（0%=しっかり塗る 〜 100%=透明）'))
+        row = QHBoxLayout(); slider = QSlider(Qt.Orientation.Horizontal); slider.setRange(0, 100)
+        spin = QSpinBox(); spin.setRange(0, 100); spin.setSuffix(' %')
+        orig_alpha = self.canvas.fill_color.alpha(); orig_dirty = self.dirty
+        orig_v = 100 - round(orig_alpha/255*100)
+        slider.setValue(orig_v); spin.setValue(orig_v)
+        row.addWidget(slider, 1); row.addWidget(spin); lay.addLayout(row)
+        preview = QLabel('透け具合の見本（下の文字が透けます）'); preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        preview.setMinimumHeight(44); lay.addWidget(preview)
+        btns = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        lay.addWidget(btns); btns.accepted.connect(dlg.accept); btns.rejected.connect(dlg.reject)
+        orig_last = self.canvas.last_draw
+        def redraw_last(was_fill, fc):
+            c = self.canvas
+            if not (c.last_draw and c.pix and c.last_draw[0].size() == c.pix.size() and c.last_draw[3] in ('ellipse','rect','star','balloon')):
+                return
+            base, a, b, mode, angle, color, style, _wf, _wfc = c.last_draw
+            c.last_draw = (base, a, b, mode, angle, color, style, was_fill, QColor(fc))
+            pix = QPixmap(base); p = QPainter(pix)
+            pen = QPen(color, c.eff_width(), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
+            if angle:
+                ctr = QRect(a, b).normalized().center(); p.translate(ctr.x(), ctr.y()); p.rotate(angle); p.translate(-ctr.x(), -ctr.y())
+            old_mode, old_fill, old_fc = c.mode, c.fill, c.fill_color
+            c.mode = mode; c.fill = was_fill; c.fill_color = QColor(fc); c.draw_shape(p, a, b, c.head_len())
+            c.mode = old_mode; c.fill = old_fill; c.fill_color = old_fc; p.end()
+            c.set_pix(pix)
+        def apply_v(v):
+            c = self.canvas
+            fc = QColor(c.fill_color); fc.setAlpha(round(255*(100-v)/100)); c.fill_color = fc
+            preview.setStyleSheet(f'background-color: rgba({fc.red()},{fc.green()},{fc.blue()},{fc.alpha()}); color: #111111; border: 1px solid #888888;')
+            if c.last_draw and c.last_draw[3] in ('ellipse','rect','star','balloon'):
+                new_fc = QColor(c.last_draw[8]); new_fc.setAlpha(fc.alpha())
+                redraw_last(True, new_fc); self.dirty = True
+            c.update()
+        slider.valueChanged.connect(spin.setValue); spin.valueChanged.connect(slider.setValue); spin.valueChanged.connect(apply_v)
+        fc0 = self.canvas.fill_color
+        preview.setStyleSheet(f'background-color: rgba({fc0.red()},{fc0.green()},{fc0.blue()},{fc0.alpha()}); color: #111111; border: 1px solid #888888;')
+        if dlg.exec() == QDialog.DialogCode.Accepted:
+            self.statusBar().showMessage(f'透過率を{spin.value()}%にしました（0%=しっかり塗る）')
+        else:
+            fc = QColor(self.canvas.fill_color); fc.setAlpha(orig_alpha); self.canvas.fill_color = fc
+            if orig_last and orig_last[3] in ('ellipse','rect','star','balloon'):
+                self.canvas.last_draw = orig_last
+                redraw_last(orig_last[7], orig_last[8])
+            self.dirty = orig_dirty; self.canvas.update()
     def pick_color(self):
         c = QColorDialog.getColor(self.canvas.pen_color, self)
         if c.isValid(): self.canvas.pen_color = c

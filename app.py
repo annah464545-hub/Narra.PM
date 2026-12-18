@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.15'
+VERSION = '0.1.17'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -44,7 +44,7 @@ class Canvas(QLabel):
         self.setStyleSheet('background:#111;color:#fff')
         self.pix = None; self.pm = None; self.mode = None; self.start = None; self.cur = None
         self.pen_color = QColor('#ff0000'); self.pen_w = 3; self.pen_style = Qt.PenStyle.SolidLine; self.zoom = 1.0
-        self.pan = QPoint(0, 0); self._pan_from = None; self.shape_angle = 0; self.fill = False; self.fill_color = QColor('#ffff00')
+        self.pan = QPoint(0, 0); self._pan_from = None; self.shape_angle = 0; self.fill = False; self.fill_color = QColor(self.pen_color)  # 色は線・文字・塗りで兼用（透過率はfill_colorのalphaで保持）
         self.text_size = None; self.text_angle = 0; self.preview_angle = None; self.preview_text = None; self.pending_text = None; self.mouse_img = None; self.text_pos = None; self._text_drag = None; self.last_draw = None; self.last_fill = None; self.crop_rect = None; self._crop_drag = None; self._crop_move = None; self.crop_aspect = None
     def set_pix(self, pix):
         self.pix = pix; self.update_view()
@@ -454,9 +454,7 @@ class Main(QMainWindow):
             for label, fn in items:
                 b = QPushButton(label); b.clicked.connect(fn); lay.addWidget(b)
             lay.addStretch(1); return w
-        tabs.addTab(panel([('線', lambda: self.set_mode('line')), ('片矢印', lambda: self.set_mode('arrow')), ('両矢印', lambda: self.set_mode('darrow')),
-                           ('円', lambda: self.set_mode('ellipse')), ('四角', lambda: self.set_mode('rect')), ('星', lambda: self.set_mode('star')),
-                           ('吹き出し', lambda: self.set_mode('balloon')), ('色', self.pick_color), ('線種', self.pick_style), ('太さ', self.pick_width),
+        tabs.addTab(panel([('線', self.pick_line), ('図形', self.pick_shape), ('色', self.pick_color), ('線種', self.pick_style), ('太さ', self.pick_width),
                            ('塗りつぶし', lambda: self.set_mode('fill')), ('透過率', self.pick_alpha)]), '描画')
         tabs.addTab(panel([('文字', lambda: self.set_mode('text')), ('色', self.pick_color)]), '文字')
         tabs.addTab(panel([('再生/停止', self.toggle_play), ('動画カット', self.cut_video)]), '動画')
@@ -597,16 +595,6 @@ class Main(QMainWindow):
             self.fit_zoom(); self.refresh_cursor(); return
         self.canvas.zoom = max(0.01, min(self._zoom_cap(), self.canvas.zoom * f))
         self.canvas.update_view(); self.refresh_cursor()  # 拡大率表示はupdate_viewが実表示率に合わせる
-    def toggle_fill(self):
-        self.canvas.fill = self.fill_action.isChecked()
-        self.statusBar().showMessage('図形の塗り: ' + ('ON（円・四角・星・吹き出しの中も塗ります）' if self.canvas.fill else 'OFF'))
-    def pick_fill_color(self):
-        old_alpha = self.canvas.fill_color.alpha()
-        c = QColorDialog.getColor(self.canvas.fill_color, self)
-        if c.isValid():
-            c.setAlpha(old_alpha)  # 色を選び直しても透過率は保つ
-            self.canvas.fill_color = c; self.canvas.fill = False
-            self.statusBar().showMessage(f'塗り色を選びました（透過率{100 - round(old_alpha/255*100)}%）')
     def pick_alpha(self):
         # スライダーを動かすと、直前に描いた図形の塗りにもその場で反映する（太さ調整と同じ要領）
         dlg = QDialog(self); dlg.setWindowTitle('透過率')
@@ -657,6 +645,14 @@ class Main(QMainWindow):
                 self.canvas.last_draw = orig_last
                 redraw_last(orig_last[7], orig_last[8])
             self.dirty = orig_dirty; self.canvas.update()
+    def pick_line(self):
+        items = ['線', '片矢印', '両矢印']; modes = ['line', 'arrow', 'darrow']
+        v, ok = QInputDialog.getItem(self, '線', '種類を選んでください', items, 0, False)
+        if ok: self.set_mode(modes[items.index(v)])
+    def pick_shape(self):
+        items = ['円', '四角', '星', '吹き出し']; modes = ['ellipse', 'rect', 'star', 'balloon']
+        v, ok = QInputDialog.getItem(self, '図形', '種類を選んでください', items, 0, False)
+        if ok: self.set_mode(modes[items.index(v)])
     def pick_color(self):
         c = QColorDialog.getColor(self.canvas.pen_color, self)
         if c.isValid():

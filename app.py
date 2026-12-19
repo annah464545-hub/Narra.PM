@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.21'
+VERSION = '0.1.22'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -263,7 +263,11 @@ class Canvas(QLabel):
                 if 'b' in d: r.setBottom(min(self.pix.height()-1, max(pt.y(), r.top()+10)))
             self.crop_rect = r; self.start = r.topLeft(); self.cur = r.bottomRight(); self.update(); return
         if self.mode and self.start is not None:
-            self.cur = self._to_img(e.position().toPoint()); self.update()
+            self.cur = self._to_img(e.position().toPoint())
+            if self.mode == 'freehand':
+                if not hasattr(self, 'free_pts') or self.free_pts is None: self.free_pts = [self.start]
+                self.free_pts.append(self.cur)
+            self.update()
         elif self._pan_from is not None:
             pos, pan0 = self._pan_from
             self.pan = pan0 + (e.position().toPoint() - pos); self._clamp_pan(); self.update()
@@ -276,7 +280,7 @@ class Canvas(QLabel):
         end = self._to_img(e.position().toPoint())
         if self.mode == 'crop':
             self._crop_drag = None; self._crop_move = None; self.setCursor(Qt.CursorShape.CrossCursor); return
-        elif self.mode in ('line','polyline','curve','arrow','darrow','ellipse','triangle','rect','pentagon','star','balloon','heart'):
+        elif self.mode in ('line','polyline','curve','arrow','darrow','freehand','ellipse','triangle','rect','pentagon','star','balloon','heart'):
             angle = 0
             if self.mode in ('ellipse','rect','star','balloon'):
                 self.cur = end; angle, ok = self.ask_angle('図形の角度', self.shape_angle)
@@ -289,7 +293,11 @@ class Canvas(QLabel):
             if angle:
                 c = QRect(self.start, end).normalized().center()
                 p.translate(c.x(), c.y()); p.rotate(angle); p.translate(-c.x(), -c.y())
-            self.draw_shape(p, self.start, end, self.head_len()); p.end()
+            if self.mode == 'freehand' and getattr(self, 'free_pts', None):
+                p.drawPolyline(QPolygon(self.free_pts + [end])); self.free_pts = None
+            else:
+                self.draw_shape(p, self.start, end, self.head_len())
+            p.end()
             self.last_draw = (QPixmap(self.pix), QPoint(self.start), QPoint(end), self.mode, angle, QColor(self.pen_color), self.pen_style, self.fill, QColor(self.fill_color))
             self.win.set_image_pix(pix, keep_last=True); QTimer.singleShot(0, self.win.pick_width)
         elif self.mode == 'text':
@@ -477,7 +485,7 @@ class Main(QMainWindow):
             it = QTreeWidgetItem(parent, [label]); it.setData(0, Qt.ItemDataRole.UserRole, fn)
             it.setData(0, Qt.ItemDataRole.UserRole + 1, label); return it
         ln = node(tree, '▶ 線')
-        node(ln, '╱ 直線', lambda: self.set_mode('line')); node(ln, '⌐ 折れ線', lambda: self.set_mode('polyline')); node(ln, '〜 曲線', lambda: self.set_mode('curve')); node(ln, '↗ 片矢印', lambda: self.set_mode('arrow')); node(ln, '↔ 両矢印', lambda: self.set_mode('darrow'))
+        node(ln, '╱ 直線', lambda: self.set_mode('line')); node(ln, '⌐ 折れ線', lambda: self.set_mode('polyline')); node(ln, '〜 曲線', lambda: self.set_mode('curve')); node(ln, '↗ 片矢印', lambda: self.set_mode('arrow')); node(ln, '↔ 両矢印', lambda: self.set_mode('darrow')); node(ln, '✎ フリーハンド', lambda: self.set_mode('freehand'))
         node(ln, '線種', self.pick_style); node(ln, '太さ', self.pick_width); node(ln, '色', self.pick_color)
         sh = node(tree, '▶ 図形')
         node(sh, '○ 円', lambda: self.set_mode('ellipse')); node(sh, '△ 三角', lambda: self.set_mode('triangle')); node(sh, '□ 四角', lambda: self.set_mode('rect')); node(sh, '⬠ 五角', lambda: self.set_mode('pentagon')); node(sh, '☆ 星', lambda: self.set_mode('star')); node(sh, '💬 吹き出し', lambda: self.set_mode('balloon')); node(sh, '♡ ハート', lambda: self.set_mode('heart'))

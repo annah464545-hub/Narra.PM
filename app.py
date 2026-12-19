@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.19'
+VERSION = '0.1.21'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -276,7 +276,7 @@ class Canvas(QLabel):
         end = self._to_img(e.position().toPoint())
         if self.mode == 'crop':
             self._crop_drag = None; self._crop_move = None; self.setCursor(Qt.CursorShape.CrossCursor); return
-        elif self.mode in ('line','arrow','darrow','ellipse','rect','star','balloon'):
+        elif self.mode in ('line','polyline','curve','arrow','darrow','ellipse','triangle','rect','pentagon','star','balloon','heart'):
             angle = 0
             if self.mode in ('ellipse','rect','star','balloon'):
                 self.cur = end; angle, ok = self.ask_angle('図形の角度', self.shape_angle)
@@ -376,6 +376,21 @@ class Canvas(QLabel):
                 ang = -math.pi / 2 + i * math.pi / 5
                 pts.append(QPoint(int(cx + rad * math.cos(ang)), int(cy + rad * math.sin(ang))))
             p.drawPolygon(QPolygon(pts))
+        elif self.mode in ('triangle','pentagon','heart','polyline','curve'):
+            cx, cy = r.center().x(), r.center().y()
+            if self.mode == 'polyline':
+                p.drawPolyline(QPolygon([a, QPoint(r.center().x(), a.y()), QPoint(r.center().x(), b.y()), b]))
+            elif self.mode == 'curve':
+                path = QPainterPath(); path.moveTo(a); path.quadTo(QPoint(r.center().x(), a.y() - r.height()//2), b); p.drawPath(path)
+            elif self.mode == 'heart':
+                path = QPainterPath(); x,y,w,h = r.x(),r.y(),r.width(),r.height()
+                path.moveTo(cx, y+h*0.35); path.cubicTo(x, y, x+w*0.5, y-h*0.1, cx, y+h*0.25)
+                path.cubicTo(x+w*0.5, y-h*0.1, x+w, y, cx, y+h*0.35); path.cubicTo(x+w*0.85, y+h*0.65, cx, y+h, cx, y+h)
+                path.cubicTo(cx, y+h, x+w*0.15, y+h*0.65, cx, y+h*0.35); p.drawPath(path)
+            else:
+                n = 3 if self.mode=='triangle' else 5; R = max(r.width(), r.height())/2
+                pts=[QPoint(int(cx+R*math.cos(-math.pi/2+i*2*math.pi/n)), int(cy+R*math.sin(-math.pi/2+i*2*math.pi/n))) for i in range(n)]
+                p.drawPolygon(QPolygon(pts))
         elif self.mode == 'balloon':
             # 参照画像に寄せた柔らかい吹き出し: 大きな角丸＋小さな曲線のしっぽ（余分な線なし）
             x, y, w, total_h = float(r.x()), float(r.y()), float(r.width()), float(r.height())
@@ -454,20 +469,32 @@ class Main(QMainWindow):
             for label, fn in items:
                 b = QPushButton(label); b.clicked.connect(fn); lay.addWidget(b)
             lay.addStretch(1); return w
+        # 階層表示: タブ「描画」の下は線／図形／塗りつぶしだけを最初に見せ、
+        # グループ名をクリックした時だけ、その下の階層を開く（平置きにしない）。
         tree = QTreeWidget(); tree.setHeaderHidden(True)
+        tree.setRootIsDecorated(False); tree.setIndentation(16); tree.setExpandsOnDoubleClick(False)
         def node(parent, label, fn=None):
-            it = QTreeWidgetItem(parent, [label]); it.setData(0, Qt.ItemDataRole.UserRole, fn); return it
-        root = node(tree, '描画')
-        ln = node(root, '線')
-        node(ln, '╱ 線', lambda: self.set_mode('line')); node(ln, '↗ 片矢印', lambda: self.set_mode('arrow')); node(ln, '↔ 両矢印', lambda: self.set_mode('darrow'))
+            it = QTreeWidgetItem(parent, [label]); it.setData(0, Qt.ItemDataRole.UserRole, fn)
+            it.setData(0, Qt.ItemDataRole.UserRole + 1, label); return it
+        ln = node(tree, '▶ 線')
+        node(ln, '╱ 直線', lambda: self.set_mode('line')); node(ln, '⌐ 折れ線', lambda: self.set_mode('polyline')); node(ln, '〜 曲線', lambda: self.set_mode('curve')); node(ln, '↗ 片矢印', lambda: self.set_mode('arrow')); node(ln, '↔ 両矢印', lambda: self.set_mode('darrow'))
         node(ln, '線種', self.pick_style); node(ln, '太さ', self.pick_width); node(ln, '色', self.pick_color)
-        sh = node(root, '図形')
-        node(sh, '○ 円', lambda: self.set_mode('ellipse')); node(sh, '□ 四角', lambda: self.set_mode('rect')); node(sh, '☆ 星', lambda: self.set_mode('star')); node(sh, '💬 吹き出し', lambda: self.set_mode('balloon'))
+        sh = node(tree, '▶ 図形')
+        node(sh, '○ 円', lambda: self.set_mode('ellipse')); node(sh, '△ 三角', lambda: self.set_mode('triangle')); node(sh, '□ 四角', lambda: self.set_mode('rect')); node(sh, '⬠ 五角', lambda: self.set_mode('pentagon')); node(sh, '☆ 星', lambda: self.set_mode('star')); node(sh, '💬 吹き出し', lambda: self.set_mode('balloon')); node(sh, '♡ ハート', lambda: self.set_mode('heart'))
         node(sh, '線種', self.pick_style); node(sh, '太さ', self.pick_width); node(sh, '色', self.pick_color)
-        fl = node(root, '塗りつぶし')
+        fl = node(tree, '▶ 塗りつぶし')
         node(fl, '塗りつぶし', lambda: self.set_mode('fill')); node(fl, '色', self.pick_color); node(fl, '透過率', self.pick_alpha)
-        tree.expandAll()
-        tree.itemClicked.connect(lambda it, col: (it.data(0, Qt.ItemDataRole.UserRole) or (lambda: None))())
+        def on_tree_item(it, col):
+            fn = it.data(0, Qt.ItemDataRole.UserRole)
+            if fn:
+                fn(); return
+            opening = not it.isExpanded()
+            for i in range(tree.topLevelItemCount()):
+                grp = tree.topLevelItem(i)
+                grp.setExpanded(opening and grp is it)
+                base = grp.data(0, Qt.ItemDataRole.UserRole + 1)[2:]
+                grp.setText(0, ('▼ ' if grp.isExpanded() else '▶ ') + base)
+        tree.itemClicked.connect(on_tree_item)
         tabs.addTab(tree, '描画')
         tabs.addTab(panel([('文字', lambda: self.set_mode('text')), ('色', self.pick_color)]), '文字')
         tabs.addTab(panel([('再生/停止', self.toggle_play), ('動画カット', self.cut_video)]), '動画')
@@ -479,6 +506,14 @@ class Main(QMainWindow):
         self.zoom_spin.valueChanged.connect(lambda v: self.set_zoom_abs(v/100))
         zl.addWidget(self.zoom_spin)
         self.statusBar().addPermanentWidget(zoom_w)
+        pkg = QWidget(self, Qt.WindowType.Tool); pkg.setWindowTitle('描画設定')
+        pl = QVBoxLayout(pkg)
+        self.pkg_width = QPushButton('太さ'); self.pkg_width.clicked.connect(self.pick_width)
+        self.pkg_color = QPushButton('色'); self.pkg_color.clicked.connect(self.pick_color)
+        self.pkg_angle = QPushButton('角度'); self.pkg_angle.clicked.connect(lambda: self.pick_alpha())
+        self.pkg_alpha = QPushButton('透過率'); self.pkg_alpha.clicked.connect(self.pick_alpha)
+        for b in (self.pkg_width, self.pkg_color, self.pkg_angle, self.pkg_alpha): pl.addWidget(b)
+        self.pkg = pkg
         self.setAcceptDrops(True)
         self.statusBar().showMessage('ファイルを開いてください（ドラッグ＆ドロップもできます）')
     def dragEnterEvent(self, e):
@@ -552,6 +587,10 @@ class Main(QMainWindow):
         self.refresh_cursor()
         names = {'line':'線','arrow':'片矢印','darrow':'両矢印','ellipse':'円','rect':'四角','star':'星','balloon':'吹き出し','fill':'塗りつぶし','crop':'切り取り','text':'文字'}
         self.statusBar().showMessage(f'モード: {names.get(self.canvas.mode, "なし")}')
+        if hasattr(self, 'pkg'):
+            is_fill = self.canvas.mode == 'fill'
+            self.pkg_angle.setEnabled(not is_fill); self.pkg_alpha.setEnabled(is_fill)
+            if self.canvas.mode: self.pkg.show()
     def _float_text(self, size=None, angle=None):
         c = self.canvas
         if not c.pending_text: return

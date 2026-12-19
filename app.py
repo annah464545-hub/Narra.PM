@@ -1,14 +1,14 @@
 """Narra.Photo&Movie (Narra.PM) - simple photo/movie viewer & light editor."""
 import bisect, math, os, re, shutil, subprocess, sys
 from pathlib import Path
-from PyQt6.QtCore import Qt, QRect, QPoint, QUrl, QFileInfo, QTimer
+from PyQt6.QtCore import Qt, QRect, QPoint, QPointF, QUrl, QFileInfo, QTimer
 from PyQt6.QtGui import QPixmap, QPainter, QPen, QColor, QFont, QImage, QImageReader, QTransform, QAction, QPolygon, QPainterPath
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QToolBar,
     QMessageBox, QInputDialog, QDockWidget, QTabWidget, QTreeWidget, QTreeWidgetItem, QColorDialog, QSlider, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QDialog, QSpinBox, QDialogButtonBox, QPlainTextEdit, QLabel as _QL)
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.22'
+VERSION = '0.1.23'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -387,9 +387,9 @@ class Canvas(QLabel):
         elif self.mode in ('triangle','pentagon','heart','polyline','curve'):
             cx, cy = r.center().x(), r.center().y()
             if self.mode == 'polyline':
-                p.drawPolyline(QPolygon([a, QPoint(r.center().x(), a.y()), QPoint(r.center().x(), b.y()), b]))
+                p.drawPolyline(QPolygon([a, QPoint((a.x()*2+b.x())//3, b.y()), QPoint((a.x()+b.x()*2)//3, a.y()), b]))
             elif self.mode == 'curve':
-                path = QPainterPath(); path.moveTo(a); path.quadTo(QPoint(r.center().x(), a.y() - r.height()//2), b); p.drawPath(path)
+                path = QPainterPath(); path.moveTo(QPointF(a)); path.quadTo(QPointF(r.center().x(), a.y() - r.height()//2), QPointF(b)); p.drawPath(path)
             elif self.mode == 'heart':
                 path = QPainterPath(); x,y,w,h = r.x(),r.y(),r.width(),r.height()
                 path.moveTo(cx, y+h*0.35); path.cubicTo(x, y, x+w*0.5, y-h*0.1, cx, y+h*0.25)
@@ -518,7 +518,7 @@ class Main(QMainWindow):
         pl = QVBoxLayout(pkg)
         self.pkg_width = QPushButton('太さ'); self.pkg_width.clicked.connect(self.pick_width)
         self.pkg_color = QPushButton('色'); self.pkg_color.clicked.connect(self.pick_color)
-        self.pkg_angle = QPushButton('角度'); self.pkg_angle.clicked.connect(lambda: self.pick_alpha())
+        self.pkg_angle = QPushButton('角度'); self.pkg_angle.clicked.connect(lambda: self.canvas.ask_angle('角度', self.canvas.shape_angle))
         self.pkg_alpha = QPushButton('透過率'); self.pkg_alpha.clicked.connect(self.pick_alpha)
         for b in (self.pkg_width, self.pkg_color, self.pkg_angle, self.pkg_alpha): pl.addWidget(b)
         self.pkg = pkg

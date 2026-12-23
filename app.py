@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.26'
+VERSION = '0.1.28'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -358,6 +358,13 @@ class Canvas(QLabel):
         return val, ok
     def head_len(self):
         return max(15, min(self.pix.width(), self.pix.height()) // 30) if self.pix else 20
+    @staticmethod
+    def _fit_pts(r, unit):
+        # 単位円上の頂点列を、ドラッグ範囲 r いっぱいに広げて返す
+        xs = [u[0] for u in unit]; ys = [u[1] for u in unit]
+        x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+        return [QPoint(int(r.x() + (u[0]-x0) / (x1-x0) * r.width()),
+                       int(r.y() + (u[1]-y0) / (y1-y0) * r.height())) for u in unit]
     def draw_shape(self, p, a, b, head):
         r = QRect(a, b).normalized()
         if getattr(self, 'fill', False) and self.mode in ('ellipse','rect','star','balloon'):
@@ -379,24 +386,28 @@ class Canvas(QLabel):
         elif self.mode == 'rect':
             p.drawRect(r)
         elif self.mode == 'star':
-            cx, cy = r.center().x(), r.center().y()
-            R = max(r.width(), r.height()) / 2
-            pts = []
+            # 星: ドラッグした範囲いっぱいに収める（範囲からはみ出さない）
+            unit = []
             for i in range(10):
-                rad = R if i % 2 == 0 else R * 0.45
+                rad = 1.0 if i % 2 == 0 else 0.45
                 ang = -math.pi / 2 + i * math.pi / 5
-                pts.append(QPoint(int(cx + rad * math.cos(ang)), int(cy + rad * math.sin(ang))))
-            p.drawPolygon(QPolygon(pts))
+                unit.append((rad * math.cos(ang), rad * math.sin(ang)))
+            p.drawPolygon(QPolygon(self._fit_pts(r, unit)))
         elif self.mode in ('triangle','pentagon','heart','polyline','curve'):
             cx, cy = r.center().x(), r.center().y()
             if self.mode in ('polyline','curve'):
                 dx, dy = b.x()-a.x(), b.y()-a.y(); length = max(1.0, math.hypot(dx, dy))
                 nx, ny = -dy/length, dx/length; amp = max(8.0, min(40.0, length*0.08))
                 pts = []
-                for i in range(41):
-                    t = i/40; off = amp * (1 if (i//5)%2==0 else -1) if self.mode=='polyline' else amp * math.sin(t*math.pi*6)
-                    if i in (0,40): off = 0
-                    pts.append(QPointF(a.x()+dx*t+nx*off, a.y()+dy*t+ny*off))
+                if self.mode == 'polyline':  # ジグザグ: 始点・終点は中心線、山と谷を交互に結ぶ
+                    for i in range(9):
+                        t = i / 8
+                        off = 0 if i in (0, 8) else (amp if i % 2 == 1 and (i // 2) % 2 == 0 else (-amp if i % 2 == 1 else 0))
+                        pts.append(QPointF(a.x()+dx*t+nx*off, a.y()+dy*t+ny*off))
+                else:  # 曲線: 波線
+                    for i in range(41):
+                        t = i / 40; off = amp * math.sin(t*math.pi*6)
+                        pts.append(QPointF(a.x()+dx*t+nx*off, a.y()+dy*t+ny*off))
                 path = QPainterPath(); path.moveTo(pts[0])
                 [path.lineTo(pt) for pt in pts[1:]]
                 p.drawPath(path)
@@ -407,9 +418,10 @@ class Canvas(QLabel):
                 path.cubicTo(x+w*1.05, y+h*0.55, x+w*0.95, y-h*0.05, cx, y+h*0.32)
                 p.drawPath(path)
             else:
-                n = 3 if self.mode=='triangle' else 5; R = max(r.width(), r.height())/2
-                pts=[QPoint(int(cx+R*math.cos(-math.pi/2+i*2*math.pi/n)), int(cy+R*math.sin(-math.pi/2+i*2*math.pi/n))) for i in range(n)]
-                p.drawPolygon(QPolygon(pts))
+                # 三角・五角: ドラッグした範囲いっぱいに収める（範囲からはみ出さない）
+                n = 3 if self.mode=='triangle' else 5
+                unit=[(math.cos(-math.pi/2+i*2*math.pi/n), math.sin(-math.pi/2+i*2*math.pi/n)) for i in range(n)]
+                p.drawPolygon(QPolygon(self._fit_pts(r, unit)))
         elif self.mode == 'balloon':
             # 参照画像に寄せた柔らかい吹き出し: 大きな角丸＋小さな曲線のしっぽ（余分な線なし）
             x, y, w, total_h = float(r.x()), float(r.y()), float(r.width()), float(r.height())

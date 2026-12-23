@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.30'
+VERSION = '0.1.31'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -112,8 +112,11 @@ class Canvas(QLabel):
         img = self.pix.toImage().convertToFormat(QImage.Format.Format_ARGB32)
         if not img.rect().contains(pt): return
         target = img.pixelColor(pt); fill = QColor(self.fill_color)
-        if fill.alpha() <= 0:
-            self.win.statusBar().showMessage('透過率が100%（透明）のため塗れません。「透過率」で下げてください'); return
+        # 塗りつぶしは毎回しっかり塗る所から始める。前回の透過率や、色を
+        # 選ぶ順番で半透明のまま残ると「透けてしまう」ため、ここで不透明に
+        # 戻す。透けさせたい場合は塗った後に「透過率」で実際の塗った部分を
+        # 見ながら調整する（スライダーは0%から始まる）。
+        fill.setAlpha(255); self.fill_color = QColor(fill)
         if target == fill:
             self.win.statusBar().showMessage('すでに同じ色です'); return
         # 1ピクセルずつの探索だと大きい写真で数秒固まるため、行ごとの
@@ -215,7 +218,7 @@ class Canvas(QLabel):
         buf = bytearray(data); _blend_runs(buf, img.bytesPerLine(), runs, fill); data[:] = buf
         self.last_fill = (base_pix, runs, QColor(fill))
         self.win.set_image_pix(QPixmap.fromImage(img), keep_fill=True)
-        self.win.statusBar().showMessage('塗りつぶしました（「戻す」で戻せます）')
+        self.win.statusBar().showMessage('しっかり塗りつぶしました。透けさせたい時は「透過率」で調整できます（「戻す」で戻せます）')
     def mouseMoveEvent(self, e):
         if self.mode == 'crop' and self.crop_rect is not None and self.pix:
             pt = self._to_img(e.position().toPoint()); r = self.crop_rect; tol = max(8, self.pix.width()//50)

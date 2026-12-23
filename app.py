@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.28'
+VERSION = '0.1.29'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -367,7 +367,7 @@ class Canvas(QLabel):
                        int(r.y() + (u[1]-y0) / (y1-y0) * r.height())) for u in unit]
     def draw_shape(self, p, a, b, head):
         r = QRect(a, b).normalized()
-        if getattr(self, 'fill', False) and self.mode in ('ellipse','rect','star','balloon'):
+        if getattr(self, 'fill', False) and self.mode in ('ellipse','rect','star','balloon','triangle','pentagon','heart'):
             p.setBrush(self.fill_color)
         else:
             p.setBrush(Qt.BrushStyle.NoBrush)
@@ -726,7 +726,7 @@ class Main(QMainWindow):
         orig_pix = QPixmap(self.canvas.pix) if self.canvas.pix else None
         def redraw_last(was_fill, fc):
             c = self.canvas
-            if not (c.last_draw and c.pix and c.last_draw[0].size() == c.pix.size() and c.last_draw[3] in ('ellipse','rect','star','balloon')):
+            if not (c.last_draw and c.pix and c.last_draw[0].size() == c.pix.size() and c.last_draw[3] in ('ellipse','rect','star','balloon','triangle','pentagon','heart')):
                 return
             base, a, b, mode, angle, color, style, _wf, _wfc = c.last_draw[:9]
             c.last_draw = (base, a, b, mode, angle, color, style, was_fill, QColor(fc)) + tuple(c.last_draw[9:])
@@ -755,7 +755,7 @@ class Main(QMainWindow):
             fc = QColor(self.canvas.fill_color); fc.setAlpha(orig_alpha); self.canvas.fill_color = fc
             self.canvas.last_fill = orig_fill  # キャンセルしたら塗った部分も元に戻す
             if orig_pix is not None: self.canvas.set_pix(orig_pix)
-            if orig_last and orig_last[3] in ('ellipse','rect','star','balloon'):
+            if orig_last and orig_last[3] in ('ellipse','rect','star','balloon','triangle','pentagon','heart'):
                 self.canvas.last_draw = orig_last
                 redraw_last(orig_last[7], orig_last[8])
             self.dirty = orig_dirty; self.canvas.update()

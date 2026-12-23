@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.36'
+VERSION = '0.1.37'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -425,10 +425,11 @@ class Canvas(QLabel):
                 dx, dy = b.x()-a.x(), b.y()-a.y(); length = max(1.0, math.hypot(dx, dy))
                 nx, ny = -dy/length, dx/length; amp = max(8.0, min(40.0, length*0.08))
                 pts = []
-                if self.mode == 'polyline':  # ジグザグ: 始点・終点は中心線、山と谷を交互に結ぶ
+                if self.mode == 'polyline':  # ジグザグ: 始点・終点は中心線、まず山へ上がり山と谷を交互に結ぶ（参照画像の急な角度に合わせ長さ比例）
+                    amp = max(8.0, length*0.15)
                     for i in range(9):
                         t = i / 8
-                        off = 0 if i in (0, 8) else (amp if i % 2 == 1 else -amp)
+                        off = 0 if i in (0, 8) else (-amp if i % 2 == 1 else amp)
                         pts.append(QPointF(a.x()+dx*t+nx*off, a.y()+dy*t+ny*off))
                 else:  # 曲線: 波線
                     for i in range(41):

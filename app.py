@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.31'
+VERSION = '0.1.33'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -188,6 +188,12 @@ class Canvas(QLabel):
                 for i, (x0, x1) in enumerate(gaps[y]):
                     if (y, i) not in outside:
                         comp.append((y, x0, x1))
+        if bx0 > 0 and by0 > 0 and bx1 < w - 1 and by1 < h - 1:
+            rows = {}
+            for y, x0, x1 in comp:
+                rows.setdefault(y, []).append((x0, x1))
+            for y, spans in rows.items():
+                comp.append((y, min(a for a,b in spans), max(b for a,b in spans)))
         # 境界のぼやけたピクセル（アンチエイリアスの縁）も塗る。ただし
         # 囲んでいる線そのもの（元の色と大きく違うピクセル）までは塗らない
         # ので、線が1ピクセルずつ削れて細くなることはない。
@@ -750,6 +756,10 @@ class Main(QMainWindow):
                 ptr = img.bits(); ptr.setsize(img.sizeInBytes()); data = memoryview(ptr)
                 buf = bytearray(data); _blend_runs(buf, img.bytesPerLine(), runs, col); data[:] = buf
                 c.last_fill = (base, runs, col); c.set_pix(QPixmap.fromImage(img)); self.dirty = True
+            elif c.last_draw and c.last_draw[7]:
+                # 塗りつぶしでなく、塗った図形（ハート等）の直後なら、その図形を
+                # 新しい透過率で描き直して、スライダーの効果をその場で見せる
+                redraw_last(True, fc); self.dirty = True
             c.update()
         slider.valueChanged.connect(spin.setValue); spin.valueChanged.connect(slider.setValue); spin.valueChanged.connect(apply_v)
         if dlg.exec() == QDialog.DialogCode.Accepted:

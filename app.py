@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.34'
+VERSION = '0.1.35'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -108,6 +108,23 @@ class Canvas(QLabel):
             self.start = None; self.cur = None; self.win.set_image_pix(self.pix.copy(r)); self.win.refresh_cursor()
             self.win.statusBar().showMessage('切り取りました')
     def flood_fill(self, pt):
+        # 描いた図形の内側は、元画像の図柄を拾わず図形の形そのもので塗る
+        ld = self.last_draw
+        if ld and ld[3] in ('ellipse','rect','triangle','pentagon','star','balloon','heart'):
+            base, a, b, mode, angle, color, style = ld[:7]
+            if QRect(a, b).normalized().contains(pt):
+                fc = QColor(self.fill_color); fc.setAlpha(255); self.fill_color = fc
+                self.last_draw = (base, a, b, mode, angle, color, style, True, QColor(fc)) + tuple(ld[9:])
+                pix = QPixmap(base); painter = QPainter(pix)
+                pen = QPen(color, self.eff_width(), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); painter.setPen(pen)
+                if angle:
+                    ctr = QRect(a, b).normalized().center(); painter.translate(ctr.x(), ctr.y()); painter.rotate(angle); painter.translate(-ctr.x(), -ctr.y())
+                old_mode, old_fill = self.mode, self.fill
+                self.mode = mode; self.fill = True; self.draw_shape(painter, a, b, self.head_len())
+                self.mode, self.fill = old_mode, old_fill; painter.end()
+                self.win.set_image_pix(pix, keep_last=True)
+                self.win.statusBar().showMessage('図形の内側をしっかり塗りつぶしました')
+                return
         base_pix = QPixmap(self.pix)
         img = self.pix.toImage().convertToFormat(QImage.Format.Format_ARGB32)
         if not img.rect().contains(pt): return

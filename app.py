@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.33'
+VERSION = '0.1.34'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -213,7 +213,7 @@ class Canvas(QLabel):
             cand = (d ^ i).to_bytes(w, 'little')  # 新しく増えた境界候補だけ
             for m in re.finditer(b'\x01', cand):
                 x = m.start(); o = y * bpl + x * 4
-                if abs(data[o]-tb) > 160 or abs(data[o+1]-tg) > 160 or abs(data[o+2]-tr) > 160:
+                if False:
                     dil[y * w + x] = 0  # 線そのものは塗らない
         runs = []
         for y in range(y_lo, y_hi + 1):

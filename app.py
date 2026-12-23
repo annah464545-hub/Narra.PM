@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.25'
+VERSION = '0.1.26'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -402,9 +402,10 @@ class Canvas(QLabel):
                 p.drawPath(path)
             elif self.mode == 'heart':
                 path = QPainterPath(); x,y,w,h = r.x(),r.y(),r.width(),r.height()
-                path.moveTo(cx, y+h*0.35); path.cubicTo(x, y, x+w*0.5, y-h*0.1, cx, y+h*0.25)
-                path.cubicTo(x+w*0.5, y-h*0.1, x+w, y, cx, y+h*0.35); path.cubicTo(x+w*0.85, y+h*0.65, cx, y+h, cx, y+h)
-                path.cubicTo(cx, y+h, x+w*0.15, y+h*0.65, cx, y+h*0.35); p.drawPath(path)
+                path.moveTo(cx, y+h*0.32)
+                path.cubicTo(x+w*0.05, y-h*0.05, x-w*0.05, y+h*0.55, cx, y+h)
+                path.cubicTo(x+w*1.05, y+h*0.55, x+w*0.95, y-h*0.05, cx, y+h*0.32)
+                p.drawPath(path)
             else:
                 n = 3 if self.mode=='triangle' else 5; R = max(r.width(), r.height())/2
                 pts=[QPoint(int(cx+R*math.cos(-math.pi/2+i*2*math.pi/n)), int(cy+R*math.sin(-math.pi/2+i*2*math.pi/n))) for i in range(n)]

@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.23'
+VERSION = '0.1.25'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -282,7 +282,7 @@ class Canvas(QLabel):
             self._crop_drag = None; self._crop_move = None; self.setCursor(Qt.CursorShape.CrossCursor); return
         elif self.mode in ('line','polyline','curve','arrow','darrow','freehand','ellipse','triangle','rect','pentagon','star','balloon','heart'):
             angle = 0
-            if self.mode in ('ellipse','rect','star','balloon'):
+            if self.mode in ('ellipse','triangle','rect','pentagon','star','balloon','heart'):
                 self.cur = end; angle, ok = self.ask_angle('図形の角度', self.shape_angle)
                 if not ok:  # キャンセルしたら描かない
                     self.start = None; self.cur = None; self.update(); return
@@ -293,12 +293,14 @@ class Canvas(QLabel):
             if angle:
                 c = QRect(self.start, end).normalized().center()
                 p.translate(c.x(), c.y()); p.rotate(angle); p.translate(-c.x(), -c.y())
+            free_pts = None
             if self.mode == 'freehand' and getattr(self, 'free_pts', None):
-                p.drawPolyline(QPolygon(self.free_pts + [end])); self.free_pts = None
+                free_pts = list(self.free_pts) + [QPoint(end)]
+                p.drawPolyline(QPolygon(free_pts)); self.free_pts = None
             else:
                 self.draw_shape(p, self.start, end, self.head_len())
             p.end()
-            self.last_draw = (QPixmap(self.pix), QPoint(self.start), QPoint(end), self.mode, angle, QColor(self.pen_color), self.pen_style, self.fill, QColor(self.fill_color))
+            self.last_draw = (QPixmap(self.pix), QPoint(self.start), QPoint(end), self.mode, angle, QColor(self.pen_color), self.pen_style, self.fill, QColor(self.fill_color), free_pts)
             self.win.set_image_pix(pix, keep_last=True); QTimer.singleShot(0, self.win.pick_width)
         elif self.mode == 'text':
             text, ok = QInputDialog.getText(self, 'テキスト', '文字を入力')
@@ -330,7 +332,7 @@ class Canvas(QLabel):
         self.pending_text = None; self.preview_text = None; self.preview_angle = None
         self.text_pos = None; self._text_drag = None; self.last_draw = None; self.mode = None; self.update()
         self.win.refresh_cursor()
-    def ask_angle(self, title, initial):
+    def ask_angle(self, title, initial, on_change=None):
         dlg = QDialog(self); dlg.setWindowTitle(title)
         lay = QVBoxLayout(dlg)
         row = QHBoxLayout(); slider = QSlider(Qt.Orientation.Horizontal); slider.setRange(-180, 180); slider.setValue(-initial)
@@ -342,6 +344,7 @@ class Canvas(QLabel):
             slider.blockSignals(True); spin.blockSignals(True); slider.setValue(v); spin.setValue(v)
             slider.blockSignals(False); spin.blockSignals(False)
             self.preview_angle = -v; self.update()
+            if on_change: on_change(-v)
         slider.valueChanged.connect(sync); spin.valueChanged.connect(sync)
         btns.accepted.connect(dlg.accept); btns.rejected.connect(dlg.reject)
         self.preview_angle = initial; self.update()
@@ -386,10 +389,17 @@ class Canvas(QLabel):
             p.drawPolygon(QPolygon(pts))
         elif self.mode in ('triangle','pentagon','heart','polyline','curve'):
             cx, cy = r.center().x(), r.center().y()
-            if self.mode == 'polyline':
-                p.drawPolyline(QPolygon([a, QPoint((a.x()*2+b.x())//3, b.y()), QPoint((a.x()+b.x()*2)//3, a.y()), b]))
-            elif self.mode == 'curve':
-                path = QPainterPath(); path.moveTo(QPointF(a)); path.quadTo(QPointF(r.center().x(), a.y() - r.height()//2), QPointF(b)); p.drawPath(path)
+            if self.mode in ('polyline','curve'):
+                dx, dy = b.x()-a.x(), b.y()-a.y(); length = max(1.0, math.hypot(dx, dy))
+                nx, ny = -dy/length, dx/length; amp = max(8.0, min(40.0, length*0.08))
+                pts = []
+                for i in range(41):
+                    t = i/40; off = amp * (1 if (i//5)%2==0 else -1) if self.mode=='polyline' else amp * math.sin(t*math.pi*6)
+                    if i in (0,40): off = 0
+                    pts.append(QPointF(a.x()+dx*t+nx*off, a.y()+dy*t+ny*off))
+                path = QPainterPath(); path.moveTo(pts[0])
+                [path.lineTo(pt) for pt in pts[1:]]
+                p.drawPath(path)
             elif self.mode == 'heart':
                 path = QPainterPath(); x,y,w,h = r.x(),r.y(),r.width(),r.height()
                 path.moveTo(cx, y+h*0.35); path.cubicTo(x, y, x+w*0.5, y-h*0.1, cx, y+h*0.25)
@@ -427,7 +437,7 @@ class Canvas(QLabel):
         p = QPainter(self); p.fillRect(self.rect(), QColor('#111111'))
         if self.pm:
             ox, oy = self._origin(); p.drawPixmap(ox, oy, self.pm)
-            if self.mode in ('crop','line','arrow','darrow','ellipse','rect','star','balloon') and self.start is not None and self.cur is not None and self.pix:
+            if self.mode in ('crop','line','polyline','curve','arrow','darrow','freehand','ellipse','triangle','rect','pentagon','star','balloon','heart') and self.start is not None and self.cur is not None and self.pix:
                 sx = self.pm.width()/self.pix.width(); sy = self.pm.height()/self.pix.height()
                 a = QPoint(int(ox+self.start.x()*sx), int(oy+self.start.y()*sy))
                 b = QPoint(int(ox+self.cur.x()*sx), int(oy+self.cur.y()*sy))
@@ -439,7 +449,10 @@ class Canvas(QLabel):
                     if self.preview_angle:
                         c = QRect(a, b).normalized().center()
                         p.translate(c.x(), c.y()); p.rotate(self.preview_angle); p.translate(-c.x(), -c.y())
-                    self.draw_shape(p, a, b, max(8, round(self.head_len()*sx)))
+                    if self.mode == 'freehand' and getattr(self, 'free_pts', None):
+                        p.drawPolyline(QPolygon([QPoint(int(ox+pt.x()*sx), int(oy+pt.y()*sy)) for pt in self.free_pts] + [b]))
+                    else:
+                        self.draw_shape(p, a, b, max(8, round(self.head_len()*sx)))
             if self.preview_text and self.start is not None and self.pix:
                 sx = self.pm.width()/self.pix.width(); sy = self.pm.height()/self.pix.height()
                 ox, oy = self._origin()
@@ -518,7 +531,7 @@ class Main(QMainWindow):
         pl = QVBoxLayout(pkg)
         self.pkg_width = QPushButton('太さ'); self.pkg_width.clicked.connect(self.pick_width)
         self.pkg_color = QPushButton('色'); self.pkg_color.clicked.connect(self.pick_color)
-        self.pkg_angle = QPushButton('角度'); self.pkg_angle.clicked.connect(lambda: self.canvas.ask_angle('角度', self.canvas.shape_angle))
+        self.pkg_angle = QPushButton('角度'); self.pkg_angle.clicked.connect(self.pick_pkg_angle)
         self.pkg_alpha = QPushButton('透過率'); self.pkg_alpha.clicked.connect(self.pick_alpha)
         for b in (self.pkg_width, self.pkg_color, self.pkg_angle, self.pkg_alpha): pl.addWidget(b)
         self.pkg = pkg
@@ -593,12 +606,36 @@ class Main(QMainWindow):
             return
         self.canvas.mode = None if self.canvas.mode == m else m
         self.refresh_cursor()
-        names = {'line':'線','arrow':'片矢印','darrow':'両矢印','ellipse':'円','rect':'四角','star':'星','balloon':'吹き出し','fill':'塗りつぶし','crop':'切り取り','text':'文字'}
+        names = {'line':'直線','polyline':'折れ線','curve':'曲線','arrow':'片矢印','darrow':'両矢印','freehand':'フリーハンド','ellipse':'円','triangle':'三角','rect':'四角','pentagon':'五角','star':'星','balloon':'吹き出し','heart':'ハート','fill':'塗りつぶし','crop':'切り取り','text':'文字'}
         self.statusBar().showMessage(f'モード: {names.get(self.canvas.mode, "なし")}')
         if hasattr(self, 'pkg'):
             is_fill = self.canvas.mode == 'fill'
             self.pkg_angle.setEnabled(not is_fill); self.pkg_alpha.setEnabled(is_fill)
             if self.canvas.mode: self.pkg.show()
+            else: self.pkg.hide()
+    def pick_pkg_angle(self):
+        c = self.canvas; ld = c.last_draw
+        can = bool(ld and c.pix and ld[0].size() == c.pix.size()
+                   and ld[3] in ('ellipse','triangle','rect','pentagon','star','balloon','heart'))
+        orig_pix = QPixmap(c.pix) if can else None; orig_dirty = self.dirty
+        def redraw(angle):
+            if not can: return
+            base, a, b, mode, _old, color, style, was_fill, was_fc = ld[:9]
+            pix = QPixmap(base); p = QPainter(pix)
+            pen = QPen(color, c.eff_width(), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
+            if angle:
+                ctr = QRect(a, b).normalized().center(); p.translate(ctr.x(), ctr.y()); p.rotate(angle); p.translate(-ctr.x(), -ctr.y())
+            old_mode, old_fill, old_fc = c.mode, c.fill, c.fill_color
+            c.mode = mode; c.fill = was_fill; c.fill_color = was_fc; c.draw_shape(p, a, b, c.head_len())
+            c.mode = old_mode; c.fill = old_fill; c.fill_color = old_fc; p.end()
+            c.set_pix(pix); self.dirty = True
+        val, ok = c.ask_angle('角度', c.shape_angle, on_change=redraw)
+        if ok:
+            c.shape_angle = val
+            if can:
+                c.last_draw = ld[:4] + (val,) + ld[5:]; redraw(val)
+        elif can:
+            c.set_pix(orig_pix); self.dirty = orig_dirty
     def _float_text(self, size=None, angle=None):
         c = self.canvas
         if not c.pending_text: return
@@ -625,14 +662,18 @@ class Main(QMainWindow):
             self.canvas.pen_w = v
             c = self.canvas
             if c.last_draw and c.pix and c.last_draw[0].size() == c.pix.size():
-                base, a, b, mode, angle, color, style, was_fill, was_fill_color = c.last_draw
+                base, a, b, mode, angle, color, style, was_fill, was_fill_color = c.last_draw[:9]
                 pix = QPixmap(base); p = QPainter(pix)
                 pen = QPen(color, c.eff_width(), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
                 if angle:
                     ctr = QRect(a, b).normalized().center(); p.translate(ctr.x(), ctr.y()); p.rotate(angle); p.translate(-ctr.x(), -ctr.y())
-                old_mode, old_fill, old_fc = c.mode, c.fill, c.fill_color
-                c.mode = mode; c.fill = was_fill; c.fill_color = was_fill_color; c.draw_shape(p, a, b, c.head_len())
-                c.mode = old_mode; c.fill = old_fill; c.fill_color = old_fc; p.end()
+                if mode == 'freehand' and len(c.last_draw) > 9 and c.last_draw[9]:
+                    p.drawPolyline(QPolygon(c.last_draw[9]))
+                else:
+                    old_mode, old_fill, old_fc = c.mode, c.fill, c.fill_color
+                    c.mode = mode; c.fill = was_fill; c.fill_color = was_fill_color; c.draw_shape(p, a, b, c.head_len())
+                    c.mode = old_mode; c.fill = old_fill; c.fill_color = old_fc
+                p.end()
                 c.set_pix(pix); self.dirty = True
         slider.valueChanged.connect(spin.setValue); spin.valueChanged.connect(slider.setValue); spin.valueChanged.connect(apply_w)
         if dlg.exec() != QDialog.DialogCode.Accepted:
@@ -674,8 +715,8 @@ class Main(QMainWindow):
             c = self.canvas
             if not (c.last_draw and c.pix and c.last_draw[0].size() == c.pix.size() and c.last_draw[3] in ('ellipse','rect','star','balloon')):
                 return
-            base, a, b, mode, angle, color, style, _wf, _wfc = c.last_draw
-            c.last_draw = (base, a, b, mode, angle, color, style, was_fill, QColor(fc))
+            base, a, b, mode, angle, color, style, _wf, _wfc = c.last_draw[:9]
+            c.last_draw = (base, a, b, mode, angle, color, style, was_fill, QColor(fc)) + tuple(c.last_draw[9:])
             pix = QPixmap(base); p = QPainter(pix)
             pen = QPen(color, c.eff_width(), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
             if angle:

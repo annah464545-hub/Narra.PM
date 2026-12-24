@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.38'
+VERSION = '0.1.39'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -426,10 +426,10 @@ class Canvas(QLabel):
                 nx, ny = -dy/length, dx/length; amp = max(8.0, min(40.0, length*0.08))
                 pts = []
                 if self.mode == 'polyline':  # ジグザグ: 始点・終点は中心線、まず山へ上がり山と谷を交互に結ぶ（参照画像の急な角度に合わせ長さ比例）
-                    amp = max(8.0, length*0.15)
-                    for i in range(9):
-                        t = i / 8
-                        off = 0 if i in (0, 7, 8) else (-amp if i % 2 == 1 else amp)
+                    amp = max(8.0, length*0.15*8/7)
+                    for i in range(8):
+                        t = i / 7
+                        off = 0 if i in (0, 7) else (-amp if i % 2 == 1 else amp)
                         pts.append(QPointF(a.x()+dx*t+nx*off, a.y()+dy*t+ny*off))
                 else:  # 曲線: 波線
                     for i in range(41):
@@ -538,7 +538,7 @@ class Main(QMainWindow):
             it = QTreeWidgetItem(parent, [label]); it.setData(0, Qt.ItemDataRole.UserRole, fn)
             it.setData(0, Qt.ItemDataRole.UserRole + 1, label); return it
         ln = node(tree, '▶ 線')
-        node(ln, '╱ 直線', lambda: self.set_mode('line')); node(ln, '⋁⋀ 折れ線', lambda: self.set_mode('polyline')); node(ln, '〜 曲線', lambda: self.set_mode('curve')); node(ln, '↗ 片矢印', lambda: self.set_mode('arrow')); node(ln, '↔ 両矢印', lambda: self.set_mode('darrow')); node(ln, '✎ フリーハンド', lambda: self.set_mode('freehand'))
+        node(ln, '╱ 直線', lambda: self.set_mode('line')); node(ln, '⋀⋁ 折れ線', lambda: self.set_mode('polyline')); node(ln, '〜 曲線', lambda: self.set_mode('curve')); node(ln, '↗ 片矢印', lambda: self.set_mode('arrow')); node(ln, '↔ 両矢印', lambda: self.set_mode('darrow')); node(ln, '✎ フリーハンド', lambda: self.set_mode('freehand'))
         node(ln, '線種', self.pick_style); node(ln, '太さ', self.pick_width); node(ln, '色', self.pick_color)
         sh = node(tree, '▶ 図形')
         node(sh, '○ 円', lambda: self.set_mode('ellipse')); node(sh, '△ 三角', lambda: self.set_mode('triangle')); node(sh, '□ 四角', lambda: self.set_mode('rect')); node(sh, '⬠ 五角', lambda: self.set_mode('pentagon')); node(sh, '☆ 星', lambda: self.set_mode('star')); node(sh, '💬 吹き出し', lambda: self.set_mode('balloon')); node(sh, '♡ ハート', lambda: self.set_mode('heart'))

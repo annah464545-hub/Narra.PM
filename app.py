@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.40'
+VERSION = '0.1.41'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -44,7 +44,7 @@ class Canvas(QLabel):
         self.setStyleSheet('background:#111;color:#fff')
         self.pix = None; self.pm = None; self.mode = None; self.start = None; self.cur = None
         self.pen_color = QColor('#ff0000'); self.pen_w = 3; self.pen_style = Qt.PenStyle.SolidLine; self.zoom = 1.0
-        self.pan = QPoint(0, 0); self._pan_from = None; self.shape_angle = 0; self.fill = False; self.fill_color = QColor(self.pen_color)  # 色は線・文字・塗りで兼用（透過率はfill_colorのalphaで保持）
+        self.pan = QPoint(0, 0); self._pan_from = None; self.shape_angle = 0; self.wave_amp = 40; self.wave_pitch = 3; self.fill = False; self.fill_color = QColor(self.pen_color)  # 色は線・文字・塗りで兼用（透過率はfill_colorのalphaで保持）
         self.text_size = None; self.text_angle = 0; self.preview_angle = None; self.preview_text = None; self.pending_text = None; self.mouse_img = None; self.text_pos = None; self._text_drag = None; self.last_draw = None; self.last_fill = None; self.crop_rect = None; self._crop_drag = None; self._crop_move = None; self.crop_aspect = None
     def set_pix(self, pix):
         self.pix = pix; self.update_view()
@@ -426,14 +426,15 @@ class Canvas(QLabel):
                 nx, ny = -dy/length, dx/length; amp = max(8.0, min(40.0, length*0.08))
                 pts = []
                 if self.mode == 'polyline':  # ジグザグ: 始点・終点は中心線、まず山へ上がり山と谷を交互に結ぶ（参照画像の急な角度に合わせ長さ比例）
-                    amp = max(8.0, length*0.15*8/7)
-                    for i in range(8):
-                        t = i / 7
-                        off = 0 if i in (0, 7) else (-amp if i % 2 == 1 else amp)
+                    amp = float(self.wave_amp)
+                    n = self.wave_pitch*2+1
+                    for i in range(n+1):
+                        t = i / n
+                        off = 0 if i in (0, n) else (-amp if i % 2 == 1 else amp)
                         pts.append(QPointF(a.x()+dx*t+nx*off, a.y()+dy*t+ny*off))
                 else:  # 曲線: 波線
                     for i in range(41):
-                        t = i / 40; off = amp * math.sin(t*math.pi*6)
+                        t = i / 40; off = self.wave_amp * math.sin(t*math.pi*2*self.wave_pitch)
                         pts.append(QPointF(a.x()+dx*t+nx*off, a.y()+dy*t+ny*off))
                 path = QPainterPath(); path.moveTo(pts[0])
                 [path.lineTo(pt) for pt in pts[1:]]
@@ -573,7 +574,8 @@ class Main(QMainWindow):
         self.pkg_color = QPushButton('色'); self.pkg_color.clicked.connect(self.pick_color)
         self.pkg_angle = QPushButton('角度'); self.pkg_angle.clicked.connect(self.pick_pkg_angle)
         self.pkg_alpha = QPushButton('透過率'); self.pkg_alpha.clicked.connect(self.pick_alpha)
-        for b in (self.pkg_width, self.pkg_color, self.pkg_angle, self.pkg_alpha): pl.addWidget(b)
+        self.pkg_wave = QPushButton('幅・ピッチ'); self.pkg_wave.clicked.connect(self.pick_wave)
+        for b in (self.pkg_width, self.pkg_color, self.pkg_angle, self.pkg_alpha, self.pkg_wave): pl.addWidget(b)
         self.pkg = pkg
         self.setAcceptDrops(True)
         self.statusBar().showMessage('ファイルを開いてください（ドラッグ＆ドロップもできます）')
@@ -736,6 +738,13 @@ class Main(QMainWindow):
             self.fit_zoom(); self.refresh_cursor(); return
         self.canvas.zoom = max(0.01, min(self._zoom_cap(), self.canvas.zoom * f))
         self.canvas.update_view(); self.refresh_cursor()  # 拡大率表示はupdate_viewが実表示率に合わせる
+    def pick_wave(self):
+        dlg = QDialog(self); dlg.setWindowTitle('折れ線・曲線の幅とピッチ'); lay = QVBoxLayout(dlg)
+        lay.addWidget(QLabel('幅（山の高さ）px')); amp = QSpinBox(); amp.setRange(5, 300); amp.setValue(self.canvas.wave_amp); lay.addWidget(amp)
+        lay.addWidget(QLabel('ピッチ（山の数）')); pitch = QSpinBox(); pitch.setRange(1, 20); pitch.setValue(self.canvas.wave_pitch); lay.addWidget(pitch)
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel); bb.accepted.connect(dlg.accept); bb.rejected.connect(dlg.reject); lay.addWidget(bb)
+        if dlg.exec():
+            self.canvas.wave_amp = amp.value(); self.canvas.wave_pitch = pitch.value()
     def pick_alpha(self):
         # スライダーを動かすと、直前に描いた図形の塗りにもその場で反映する（太さ調整と同じ要領）
         dlg = QDialog(self); dlg.setWindowTitle('透過率')

@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.41'
+VERSION = '0.1.42'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -44,7 +44,8 @@ class Canvas(QLabel):
         self.setStyleSheet('background:#111;color:#fff')
         self.pix = None; self.pm = None; self.mode = None; self.start = None; self.cur = None
         self.pen_color = QColor('#ff0000'); self.pen_w = 3; self.pen_style = Qt.PenStyle.SolidLine; self.zoom = 1.0
-        self.pan = QPoint(0, 0); self._pan_from = None; self.shape_angle = 0; self.wave_amp = 40; self.wave_pitch = 3; self.fill = False; self.fill_color = QColor(self.pen_color)  # 色は線・文字・塗りで兼用（透過率はfill_colorのalphaで保持）
+        self.pan = QPoint(0, 0); self._pan_from = None; self.shape_angle = 0; self.wave_width = 80; self.wave_pitch = 200;  # 幅=山頂から谷底までの全幅px、ピッチ=山から次の山までの距離px
+        self.fill = False; self.fill_color = QColor(self.pen_color)  # 色は線・文字・塗りで兼用（透過率はfill_colorのalphaで保持）
         self.text_size = None; self.text_angle = 0; self.preview_angle = None; self.preview_text = None; self.pending_text = None; self.mouse_img = None; self.text_pos = None; self._text_drag = None; self.last_draw = None; self.last_fill = None; self.crop_rect = None; self._crop_drag = None; self._crop_move = None; self.crop_aspect = None
     def set_pix(self, pix):
         self.pix = pix; self.update_view()
@@ -326,7 +327,7 @@ class Canvas(QLabel):
             else:
                 self.draw_shape(p, self.start, end, self.head_len())
             p.end()
-            self.last_draw = (QPixmap(self.pix), QPoint(self.start), QPoint(end), self.mode, angle, QColor(self.pen_color), self.pen_style, self.fill, QColor(self.fill_color), free_pts)
+            self.last_draw = (QPixmap(self.pix), QPoint(self.start), QPoint(end), self.mode, angle, QColor(self.pen_color), self.pen_style, self.fill, QColor(self.fill_color), free_pts, self.wave_width, self.wave_pitch)
             self.win.set_image_pix(pix, keep_last=True); QTimer.singleShot(0, self.win.pick_width)
         elif self.mode == 'text':
             text, ok = QInputDialog.getText(self, 'テキスト', '文字を入力')
@@ -423,18 +424,23 @@ class Canvas(QLabel):
             cx, cy = r.center().x(), r.center().y()
             if self.mode in ('polyline','curve'):
                 dx, dy = b.x()-a.x(), b.y()-a.y(); length = max(1.0, math.hypot(dx, dy))
-                nx, ny = -dy/length, dx/length; amp = max(8.0, min(40.0, length*0.08))
+                nx, ny = -dy/length, dx/length
+                # 幅=山頂から谷底までの全幅、ピッチ=山から次の山（谷から次の谷）までの距離。
+                # 山と谷は同数で始点・終点は中心線。長さに合わせて山の数を決め、実際のピッチは指定値に最も近づける。
+                half = self.wave_width / 2.0
+                cycles = max(1, round(length / max(10.0, float(self.wave_pitch))))
                 pts = []
-                if self.mode == 'polyline':  # ジグザグ: 始点・終点は中心線、まず山へ上がり山と谷を交互に結ぶ（参照画像の急な角度に合わせ長さ比例）
-                    amp = float(self.wave_amp)
-                    n = self.wave_pitch*2+1
-                    for i in range(n+1):
-                        t = i / n
-                        off = 0 if i in (0, n) else (-amp if i % 2 == 1 else amp)
-                        pts.append(QPointF(a.x()+dx*t+nx*off, a.y()+dy*t+ny*off))
-                else:  # 曲線: 波線
-                    for i in range(41):
-                        t = i / 40; off = self.wave_amp * math.sin(t*math.pi*2*self.wave_pitch)
+                if self.mode == 'polyline':  # ジグザグ: まず山へ上がり、山と谷を交互に結ぶ
+                    pts.append(QPointF(a.x(), a.y()))
+                    for i in range(cycles):
+                        for frac, off in ((0.25, -half), (0.75, half)):
+                            t = (i + frac) / cycles
+                            pts.append(QPointF(a.x()+dx*t+nx*off, a.y()+dy*t+ny*off))
+                    pts.append(QPointF(b.x(), b.y()))
+                else:  # 曲線: 折れ線と同じ幅・ピッチ・位相の波線（山の数が多くても潰れないよう細かく刻む）
+                    steps = max(80, cycles * 40)
+                    for i in range(steps + 1):
+                        t = i / steps; off = -half * math.sin(t*math.pi*2*cycles)
                         pts.append(QPointF(a.x()+dx*t+nx*off, a.y()+dy*t+ny*off))
                 path = QPainterPath(); path.moveTo(pts[0])
                 [path.lineTo(pt) for pt in pts[1:]]
@@ -652,7 +658,7 @@ class Main(QMainWindow):
         self.statusBar().showMessage(f'モード: {names.get(self.canvas.mode, "なし")}')
         if hasattr(self, 'pkg'):
             is_fill = self.canvas.mode == 'fill'
-            self.pkg_angle.setEnabled(not is_fill); self.pkg_alpha.setEnabled(is_fill)
+            self.pkg_angle.setEnabled(not is_fill); self.pkg_alpha.setEnabled(is_fill); self.pkg_wave.setEnabled(self.canvas.mode in ('polyline','curve'))
             if self.canvas.mode: self.pkg.show()
             else: self.pkg.hide()
     def pick_pkg_angle(self):
@@ -713,8 +719,10 @@ class Main(QMainWindow):
                     p.drawPolyline(QPolygon(c.last_draw[9]))
                 else:
                     old_mode, old_fill, old_fc = c.mode, c.fill, c.fill_color
+                    old_wave = (c.wave_width, c.wave_pitch)
+                    if len(c.last_draw) > 11: c.wave_width, c.wave_pitch = c.last_draw[10], c.last_draw[11]
                     c.mode = mode; c.fill = was_fill; c.fill_color = was_fill_color; c.draw_shape(p, a, b, c.head_len())
-                    c.mode = old_mode; c.fill = old_fill; c.fill_color = old_fc
+                    c.mode = old_mode; c.fill = old_fill; c.fill_color = old_fc; c.wave_width, c.wave_pitch = old_wave
                 p.end()
                 c.set_pix(pix); self.dirty = True
         slider.valueChanged.connect(spin.setValue); spin.valueChanged.connect(slider.setValue); spin.valueChanged.connect(apply_w)
@@ -739,12 +747,37 @@ class Main(QMainWindow):
         self.canvas.zoom = max(0.01, min(self._zoom_cap(), self.canvas.zoom * f))
         self.canvas.update_view(); self.refresh_cursor()  # 拡大率表示はupdate_viewが実表示率に合わせる
     def pick_wave(self):
+        # 幅（山頂〜谷底の全幅）とピッチ（山〜次の山の距離）。直前に描いた折れ線・曲線はスライダーでその場で変わる
+        c = self.canvas
         dlg = QDialog(self); dlg.setWindowTitle('折れ線・曲線の幅とピッチ'); lay = QVBoxLayout(dlg)
-        lay.addWidget(QLabel('幅（山の高さ）px')); amp = QSpinBox(); amp.setRange(5, 300); amp.setValue(self.canvas.wave_amp); lay.addWidget(amp)
-        lay.addWidget(QLabel('ピッチ（山の数）')); pitch = QSpinBox(); pitch.setRange(1, 20); pitch.setValue(self.canvas.wave_pitch); lay.addWidget(pitch)
-        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel); bb.accepted.connect(dlg.accept); bb.rejected.connect(dlg.reject); lay.addWidget(bb)
-        if dlg.exec():
-            self.canvas.wave_amp = amp.value(); self.canvas.wave_pitch = pitch.value()
+        lay.addWidget(QLabel('幅（山頂から谷底まで）／ピッチ（山から次の山まで）。描いた直後なら実際の線がその場で変わります'))
+        rows = {}
+        for key, label, lo, hi, val in [('width', '幅', 10, 600, c.wave_width), ('pitch', 'ピッチ', 20, 1000, c.wave_pitch)]:
+            row = QHBoxLayout(); sl = QSlider(Qt.Orientation.Horizontal); sl.setRange(lo, hi); sl.setValue(val)
+            sp = QSpinBox(); sp.setRange(lo, hi); sp.setValue(val); sp.setSuffix(' px')
+            row.addWidget(QLabel(label)); row.addWidget(sl, 1); row.addWidget(sp); lay.addLayout(row)
+            rows[key] = (sl, sp)
+        orig = (c.wave_width, c.wave_pitch); orig_dirty = self.dirty
+        orig_pix = QPixmap(c.pix) if c.pix else None; orig_last = c.last_draw
+        def redraw():
+            if not (c.last_draw and c.pix and c.last_draw[0].size() == c.pix.size() and c.last_draw[3] in ('polyline','curve')):
+                return
+            base, a, b, mode, angle, color, style, was_fill, was_fc = c.last_draw[:9]
+            pix = QPixmap(base); p = QPainter(pix)
+            pen = QPen(color, c.eff_width(), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
+            old_mode = c.mode; c.mode = mode; c.draw_shape(p, a, b, c.head_len()); c.mode = old_mode; p.end()
+            c.set_pix(pix); self.dirty = True
+            c.last_draw = tuple(c.last_draw[:10]) + (c.wave_width, c.wave_pitch)
+        def apply_wave():
+            c.wave_width = rows['width'][1].value(); c.wave_pitch = rows['pitch'][1].value(); redraw()
+        for sl, sp in rows.values():
+            sl.valueChanged.connect(sp.setValue); sp.valueChanged.connect(sl.setValue); sp.valueChanged.connect(lambda _v: apply_wave())
+        bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        bb.accepted.connect(dlg.accept); bb.rejected.connect(dlg.reject); lay.addWidget(bb)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            c.wave_width, c.wave_pitch = orig
+            if orig_pix is not None and c.last_draw and c.last_draw[3] in ('polyline','curve'):
+                c.set_pix(orig_pix); c.last_draw = orig_last; self.dirty = orig_dirty
     def pick_alpha(self):
         # スライダーを動かすと、直前に描いた図形の塗りにもその場で反映する（太さ調整と同じ要領）
         dlg = QDialog(self); dlg.setWindowTitle('透過率')

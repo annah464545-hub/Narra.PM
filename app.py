@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.43'
+VERSION = '0.1.44'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -752,7 +752,7 @@ class Main(QMainWindow):
         dlg = QDialog(self); dlg.setWindowTitle('折れ線・曲線の幅とピッチ'); lay = QVBoxLayout(dlg)
         lay.addWidget(QLabel('幅（山頂から谷底まで）／ピッチ（山から次の山まで）。描いた直後なら実際の線がその場で変わります'))
         rows = {}
-        for key, label, lo, hi, val in [('width', '幅', 10, 600, c.wave_width), ('pitch', 'ピッチ', 20, 1000, c.wave_pitch)]:
+        for key, label, lo, hi, val in [('width', '幅', 10, 600, c.wave_width), ('pitch', 'ピッチ', 20, 500, c.wave_pitch)]:
             row = QHBoxLayout(); sl = QSlider(Qt.Orientation.Horizontal); sl.setRange(lo, hi); sl.setValue(val)
             sp = QSpinBox(); sp.setRange(lo, hi); sp.setValue(val); sp.setSuffix(' px')
             row.addWidget(QLabel(label)); row.addWidget(sl, 1); row.addWidget(sp); lay.addLayout(row)

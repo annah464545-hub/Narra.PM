@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.51'
+VERSION = '0.1.52'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -634,6 +634,8 @@ class Main(QMainWindow):
             c = self.canvas
             c.text_pos = QPoint(c.pix.width()//3, c.pix.height()//3) if c.pix else QPoint(100, 100)
             c.start = c.text_pos; c.update()
+            if getattr(self, '_text_ctl', None) and self._text_ctl.isVisible():
+                self._text_ctl.raise_(); return
             ctl = QDialog(self); ctl.setWindowTitle('文字の調整'); ctl.setModal(False)
             cl = QVBoxLayout(ctl)
             for label, lo, hi, val, suffix, fn in [

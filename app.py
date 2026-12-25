@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.42'
+VERSION = '0.1.43'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -760,13 +760,13 @@ class Main(QMainWindow):
         orig = (c.wave_width, c.wave_pitch); orig_dirty = self.dirty
         orig_pix = QPixmap(c.pix) if c.pix else None; orig_last = c.last_draw
         def redraw():
-            if not (c.last_draw and c.pix and c.last_draw[0].size() == c.pix.size() and c.last_draw[3] in ('polyline','curve')):
+            if not (c.last_draw and c.pix and c.last_draw[3] in ('polyline','curve')):
                 return
             base, a, b, mode, angle, color, style, was_fill, was_fc = c.last_draw[:9]
             pix = QPixmap(base); p = QPainter(pix)
             pen = QPen(color, c.eff_width(), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
             old_mode = c.mode; c.mode = mode; c.draw_shape(p, a, b, c.head_len()); c.mode = old_mode; p.end()
-            c.set_pix(pix); self.dirty = True
+            c.set_pix(pix); c.update(); self.dirty = True
             c.last_draw = tuple(c.last_draw[:10]) + (c.wave_width, c.wave_pitch)
         def apply_wave():
             c.wave_width = rows['width'][1].value(); c.wave_pitch = rows['pitch'][1].value(); redraw()

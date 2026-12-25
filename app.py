@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.47'
+VERSION = '0.1.49'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -643,6 +643,8 @@ class Main(QMainWindow):
                 sp = QSpinBox(); sp.setRange(lo, hi); sp.setValue(val); sp.setSuffix(suffix)
                 sl.valueChanged.connect(sp.setValue); sp.valueChanged.connect(sl.setValue); sp.valueChanged.connect(fn)
                 row.addWidget(_QL(label)); row.addWidget(sl, 1); row.addWidget(sp); cl.addLayout(row)
+            color_btn = QPushButton('色'); color_btn.clicked.connect(lambda: (self.pick_color(), c.update())); cl.addWidget(color_btn)
+            new_btn = QPushButton('新規作成'); new_btn.clicked.connect(lambda: (ctl.accept(), self.set_mode('text'))); cl.addWidget(new_btn)
             btn_row = QHBoxLayout()
             ok_btn = QPushButton('この位置で確定'); ok_btn.clicked.connect(lambda: (c.confirm_text(), ctl.accept()))
             ng_btn = QPushButton('やめる'); ng_btn.clicked.connect(ctl.reject)
@@ -700,9 +702,30 @@ class Main(QMainWindow):
             pp.drawLine(5, 12, 215, 12); pp.end()
             btn = QPushButton(); btn.setIcon(QIcon(pix)); btn.setIconSize(pix.size()); btn.setMinimumHeight(36)
             if st == self.canvas.pen_style: btn.setStyleSheet('border:2px solid #1953E3')
-            btn.clicked.connect(lambda _=False, s=st: (setattr(self.canvas, 'pen_style', s), dlg.accept()))
+            btn.clicked.connect(lambda _=False, s=st: (self.apply_style(s), dlg.accept()))
             lay.addWidget(btn)
         dlg.exec()
+    def apply_style(self, style):
+        # 線種は太さ・幅ピッチと同じく、直前に描いたものにもその場で反映する
+        c = self.canvas; c.pen_style = style
+        if not (c.last_draw and c.pix and c.last_draw[0].size() == c.pix.size()):
+            return
+        base, a, b, mode, angle, color, _old, was_fill, was_fill_color = c.last_draw[:9]
+        pix = QPixmap(base); p = QPainter(pix)
+        pen = QPen(color, c.eff_width(), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
+        if angle:
+            ctr = QRect(a, b).normalized().center(); p.translate(ctr.x(), ctr.y()); p.rotate(angle); p.translate(-ctr.x(), -ctr.y())
+        if mode == 'freehand' and len(c.last_draw) > 9 and c.last_draw[9]:
+            p.drawPolyline(QPolygon(c.last_draw[9]))
+        else:
+            old_mode, old_fill, old_fc = c.mode, c.fill, c.fill_color
+            old_wave = (c.wave_width, c.wave_pitch)
+            if len(c.last_draw) > 11: c.wave_width, c.wave_pitch = c.last_draw[10], c.last_draw[11]
+            c.mode = mode; c.fill = was_fill; c.fill_color = was_fill_color; c.draw_shape(p, a, b, c.head_len())
+            c.mode = old_mode; c.fill = old_fill; c.fill_color = old_fc; c.wave_width, c.wave_pitch = old_wave
+        p.end()
+        c.last_draw = c.last_draw[:6] + (style,) + c.last_draw[7:]
+        c.set_pix(pix); self.dirty = True
     def pick_width(self):
         dlg = QDialog(self); dlg.setWindowTitle('線の太さ')
         lay = QVBoxLayout(dlg); row = QHBoxLayout()

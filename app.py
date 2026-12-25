@@ -1,14 +1,14 @@
 """Narra.Photo&Movie (Narra.PM) - simple photo/movie viewer & light editor."""
 import bisect, math, os, re, shutil, subprocess, sys
 from pathlib import Path
-from PyQt6.QtCore import Qt, QRect, QPoint, QPointF, QUrl, QFileInfo, QTimer
+from PyQt6.QtCore import Qt, QRect, QPoint, QPointF, QUrl, QFile, QFileInfo, QTimer
 from PyQt6.QtGui import QPixmap, QPainter, QPen, QColor, QFont, QImage, QImageReader, QTransform, QAction, QPolygon, QPainterPath
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QToolBar,
     QMessageBox, QInputDialog, QDockWidget, QTabWidget, QTreeWidget, QTreeWidgetItem, QColorDialog, QSlider, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QDialog, QSpinBox, QDialogButtonBox, QPlainTextEdit, QLabel as _QL)
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.54'
+VERSION = '0.1.55'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -946,23 +946,32 @@ class Main(QMainWindow):
             del self.undo_stack[:-20]  # 戻せるのは直近20回まで（メモリ対策）
         self.canvas.set_pix(pix); self.dirty = True
     def copy_image(self):
-        if self.canvas.pix:
-            QApplication.clipboard().setPixmap(self.canvas.pix)
-            self.statusBar().showMessage('画像をコピーしました')
+        # 動画表示中は前の画像が残っているので、コピーせず知らせる
+        if self.video.isVisible() or not self.canvas.pix or self.canvas.pix.isNull():
+            self.statusBar().showMessage('コピーできる画像がありません'); return
+        QApplication.clipboard().setPixmap(self.canvas.pix)
+        self.statusBar().showMessage('画像をコピーしました')
     def delete_file(self):
-        if not getattr(self, 'current', None): return
-        if QMessageBox.question(self, '削除', f'{self.current.name} を削除しますか？') != QMessageBox.StandardButton.Yes: return
-        try:
-            self.current.unlink()
-        except Exception as e:
-            QMessageBox.warning(self, 'エラー', str(e)); return
-        if self.current in self.files: self.files.remove(self.current)
-        self.dirty = False
+        if not getattr(self, 'current', None):
+            self.statusBar().showMessage('削除できるファイルがありません'); return
+        target = self.current
+        msg = f'{target.name} をゴミ箱へ移しますか？' + ('\n保存していない編集は消えます。' if self.dirty else '')
+        if QMessageBox.question(self, '削除', msg) != QMessageBox.StandardButton.Yes: return
+        # 再生中の動画はファイルをつかんでいるので、先に止めて離す
+        self.player.stop(); self.player.setSource(QUrl())
+        # 完全削除ではなくゴミ箱へ（間違えても戻せる）
+        if not QFile(str(target)).moveToTrash():
+            QMessageBox.warning(self, 'エラー', 'ゴミ箱へ移せませんでした。ファイルはそのままです。')
+            if target.suffix.lower() in VID: self.show_file(target)
+            return
+        if target in self.files: self.files.remove(target)
+        self.dirty = False; self.undo_stack = []
         if self.files:
             self.idx = min(self.idx, len(self.files)-1); self.show_file(self.files[self.idx])
         else:
-            self.current = None; self.canvas.set_pix(QPixmap())
-        self.statusBar().showMessage('削除しました')
+            self.current = None; self.video.hide(); self.seek.hide(); self.canvas.show()
+            self.canvas.set_pix(QPixmap()); self.setWindowTitle(f'Narra.Photo&Movie v{VERSION}')
+        self.statusBar().showMessage('ゴミ箱へ移しました')
     def undo(self):
         if self.undo_stack:
             pix, was_dirty = self.undo_stack.pop()

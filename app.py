@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.46'
+VERSION = '0.1.47'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -406,8 +406,8 @@ class Canvas(QLabel):
             for pt, other in tips:
                 ang = math.atan2(pt.y() - other.y(), pt.x() - other.x())
                 for sgn in (1, -1):
-                    ha = ang + math.pi + sgn * 0.45
-                    p.drawLine(pt, QPoint(int(pt.x() + head * math.cos(ha)), int(pt.y() + head * math.sin(ha))))
+                    ha = ang + math.pi + sgn * 0.65
+                    p.drawLine(QPointF(pt), QPointF(pt.x() + head * math.cos(ha), pt.y() + head * math.sin(ha)))
         elif self.mode == 'ellipse':
             p.drawEllipse(r)
         elif self.mode == 'rect':

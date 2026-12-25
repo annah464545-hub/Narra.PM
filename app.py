@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.53'
+VERSION = '0.1.54'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -526,10 +526,15 @@ class Main(QMainWindow):
         lay.addWidget(self.canvas, 1); lay.addWidget(self.video, 1); lay.addWidget(self.seek)
         self.setCentralWidget(central)
         tb = QToolBar(); self.addToolBar(tb); tb.setMovable(False)
-        for label, fn in [('開く', self.open_file), ('貼り付け', self.paste_clipboard), ('前の画像', lambda: self.move(-1)), ('次の画像', lambda: self.move(1)), ('戻す', self.undo),
-                          ('回転', self.rotate), ('切り取り', self.start_crop), ('全体表示', lambda: self.set_zoom(0)),
-                          ('保存', self.save), ('名前を付けて保存', self.save_as)]:
-            a = QAction(label, self); a.triggered.connect(fn); tb.addAction(a)
+        from PyQt6.QtWidgets import QToolButton, QMenu
+        file_btn = QToolButton(); file_btn.setText('🗎'); file_btn.setToolTip('ファイル'); file_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        fm = QMenu(file_btn)
+        for label, fn in [('開く', self.open_file), ('貼り付け', self.paste_clipboard), ('保存', self.save), ('名前を付けて保存', self.save_as)]:
+            act = fm.addAction(label); act.triggered.connect(fn)
+        file_btn.setMenu(fm); tb.addWidget(file_btn)
+        for label, tip, fn in [('◀','前の画像',lambda: self.move(-1)), ('▶','次の画像',lambda: self.move(1)), ('↩','戻す',self.undo),
+                          ('↻','回転',self.rotate), ('✂','切り取り',self.start_crop), ('⧉','コピー',self.copy_image), ('🗑','削除',self.delete_file)]:
+            a = QAction(label, self); a.setToolTip(tip); a.triggered.connect(fn); tb.addAction(a)
         # 右側の操作パネル（別窓にもできる）
         tabs = QTabWidget()
         def panel(items):
@@ -570,7 +575,7 @@ class Main(QMainWindow):
         zoom_w = QWidget(); zl = QHBoxLayout(zoom_w); zl.setContentsMargins(4, 0, 4, 0); zl.setSpacing(2)
         self.zoom_spin = QSpinBox(); self.zoom_spin.setRange(1, 9999); self.zoom_spin.setSingleStep(25); self.zoom_spin.setValue(100); self.zoom_spin.setSuffix('%'); self.zoom_spin.setKeyboardTracking(False)
         self.zoom_spin.valueChanged.connect(lambda v: self.set_zoom_abs(v/100))
-        zl.addWidget(self.zoom_spin)
+        fit_btn = QPushButton('全体表示'); fit_btn.clicked.connect(lambda: self.set_zoom(0)); zl.addWidget(fit_btn); zl.addWidget(self.zoom_spin)
         self.statusBar().addPermanentWidget(zoom_w)
         pkg = QWidget(self, Qt.WindowType.Tool); pkg.setWindowTitle('描画設定')
         pl = QVBoxLayout(pkg)
@@ -940,6 +945,24 @@ class Main(QMainWindow):
             self.undo_stack.append((QPixmap(self.canvas.pix), self.dirty))
             del self.undo_stack[:-20]  # 戻せるのは直近20回まで（メモリ対策）
         self.canvas.set_pix(pix); self.dirty = True
+    def copy_image(self):
+        if self.canvas.pix:
+            QApplication.clipboard().setPixmap(self.canvas.pix)
+            self.statusBar().showMessage('画像をコピーしました')
+    def delete_file(self):
+        if not getattr(self, 'current', None): return
+        if QMessageBox.question(self, '削除', f'{self.current.name} を削除しますか？') != QMessageBox.StandardButton.Yes: return
+        try:
+            self.current.unlink()
+        except Exception as e:
+            QMessageBox.warning(self, 'エラー', str(e)); return
+        if self.current in self.files: self.files.remove(self.current)
+        self.dirty = False
+        if self.files:
+            self.idx = min(self.idx, len(self.files)-1); self.show_file(self.files[self.idx])
+        else:
+            self.current = None; self.canvas.set_pix(QPixmap())
+        self.statusBar().showMessage('削除しました')
     def undo(self):
         if self.undo_stack:
             pix, was_dirty = self.undo_stack.pop()

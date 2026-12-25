@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.50'
+VERSION = '0.1.51'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -644,9 +644,9 @@ class Main(QMainWindow):
                 sl.valueChanged.connect(sp.setValue); sp.valueChanged.connect(sl.setValue); sp.valueChanged.connect(fn)
                 row.addWidget(_QL(label)); row.addWidget(sl, 1); row.addWidget(sp); cl.addLayout(row)
             color_btn = QPushButton('色'); color_btn.clicked.connect(lambda: (self.pick_color(), c.update())); cl.addWidget(color_btn)
-            new_btn = QPushButton('新規作成'); new_btn.clicked.connect(lambda: (c.confirm_text(), ctl.accept(), QTimer.singleShot(0, lambda: self.set_mode('text')))); cl.addWidget(new_btn)
+            new_btn = QPushButton('新規作成'); new_btn.clicked.connect(lambda: (c.confirm_text(), QTimer.singleShot(0, lambda: self.set_mode('text')))); cl.addWidget(new_btn)
             btn_row = QHBoxLayout()
-            ok_btn = QPushButton('この位置で確定'); ok_btn.clicked.connect(lambda: (c.confirm_text(), ctl.accept()))
+            ok_btn = QPushButton('この位置で確定'); ok_btn.clicked.connect(lambda: c.confirm_text())
             ng_btn = QPushButton('やめる'); ng_btn.clicked.connect(ctl.reject)
             btn_row.addWidget(ok_btn); btn_row.addWidget(ng_btn); cl.addLayout(btn_row)
             ctl.rejected.connect(c.cancel_text)

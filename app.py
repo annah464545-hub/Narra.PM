@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.45'
+VERSION = '0.1.46'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -546,12 +546,10 @@ class Main(QMainWindow):
             it.setData(0, Qt.ItemDataRole.UserRole + 1, label); return it
         ln = node(tree, '▶ 線')
         node(ln, '╱ 直線', lambda: self.set_mode('line')); node(ln, '⋀⋁ 折れ線', lambda: self.set_mode('polyline')); node(ln, '〜 曲線', lambda: self.set_mode('curve')); node(ln, '↗ 片矢印', lambda: self.set_mode('arrow')); node(ln, '↔ 両矢印', lambda: self.set_mode('darrow')); node(ln, '✎ フリーハンド', lambda: self.set_mode('freehand'))
-        node(ln, '線種', self.pick_style); node(ln, '太さ', self.pick_width); node(ln, '色', self.pick_color)
         sh = node(tree, '▶ 図形')
         node(sh, '○ 円', lambda: self.set_mode('ellipse')); node(sh, '△ 三角', lambda: self.set_mode('triangle')); node(sh, '□ 四角', lambda: self.set_mode('rect')); node(sh, '⬠ 五角', lambda: self.set_mode('pentagon')); node(sh, '☆ 星', lambda: self.set_mode('star')); node(sh, '💬 吹き出し', lambda: self.set_mode('balloon')); node(sh, '♡ ハート', lambda: self.set_mode('heart'))
-        node(sh, '線種', self.pick_style); node(sh, '太さ', self.pick_width); node(sh, '色', self.pick_color)
         fl = node(tree, '▶ 塗りつぶし')
-        node(fl, '塗りつぶし', lambda: self.set_mode('fill')); node(fl, '色', self.pick_color); node(fl, '透過率', self.pick_alpha)
+        node(fl, '塗りつぶし', lambda: self.set_mode('fill'))
         def on_tree_item(it, col):
             fn = it.data(0, Qt.ItemDataRole.UserRole)
             if fn:
@@ -693,11 +691,18 @@ class Main(QMainWindow):
         if angle is not None: a0 = angle; c.text_angle = angle
         c.pending_text = (text, s0, a0); c.preview_text = (text, s0); c.preview_angle = a0; c.update()
     def pick_style(self):
-        items = ['実線','破線','点線','一点鎖線']
-        cur = [Qt.PenStyle.SolidLine, Qt.PenStyle.DashLine, Qt.PenStyle.DotLine, Qt.PenStyle.DashDotLine].index(self.canvas.pen_style)
-        item, ok = QInputDialog.getItem(self, '線種', '線種を選択', items, cur, False)
-        if ok:
-            self.canvas.pen_style = [Qt.PenStyle.SolidLine, Qt.PenStyle.DashLine, Qt.PenStyle.DotLine, Qt.PenStyle.DashDotLine][items.index(item)]
+        from PyQt6.QtGui import QIcon
+        styles = [Qt.PenStyle.SolidLine, Qt.PenStyle.DashLine, Qt.PenStyle.DotLine, Qt.PenStyle.DashDotLine]
+        dlg = QDialog(self); dlg.setWindowTitle('線種'); lay = QVBoxLayout(dlg)
+        for st in styles:
+            pix = QPixmap(220, 24); pix.fill(QColor(0,0,0,0)); pp = QPainter(pix)
+            pen = QPen(self.canvas.pen_color, 3, st); pen.setCapStyle(Qt.PenCapStyle.RoundCap); pp.setPen(pen)
+            pp.drawLine(5, 12, 215, 12); pp.end()
+            btn = QPushButton(); btn.setIcon(QIcon(pix)); btn.setIconSize(pix.size()); btn.setMinimumHeight(36)
+            if st == self.canvas.pen_style: btn.setStyleSheet('border:2px solid #1953E3')
+            btn.clicked.connect(lambda _=False, s=st: (setattr(self.canvas, 'pen_style', s), dlg.accept()))
+            lay.addWidget(btn)
+        dlg.exec()
     def pick_width(self):
         dlg = QDialog(self); dlg.setWindowTitle('線の太さ')
         lay = QVBoxLayout(dlg); row = QHBoxLayout()

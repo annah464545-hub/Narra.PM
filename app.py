@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.52'
+VERSION = '0.1.53'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -550,6 +550,7 @@ class Main(QMainWindow):
         node(sh, '○ 円', lambda: self.set_mode('ellipse')); node(sh, '△ 三角', lambda: self.set_mode('triangle')); node(sh, '□ 四角', lambda: self.set_mode('rect')); node(sh, '⬠ 五角', lambda: self.set_mode('pentagon')); node(sh, '☆ 星', lambda: self.set_mode('star')); node(sh, '💬 吹き出し', lambda: self.set_mode('balloon')); node(sh, '♡ ハート', lambda: self.set_mode('heart'))
         fl = node(tree, '▶ 塗りつぶし')
         node(fl, '塗りつぶし', lambda: self.set_mode('fill'))
+        tx = node(tree, '▶ 文字'); node(tx, '文字', lambda: self.set_mode('text'))
         def on_tree_item(it, col):
             fn = it.data(0, Qt.ItemDataRole.UserRole)
             if fn:
@@ -562,7 +563,6 @@ class Main(QMainWindow):
                 grp.setText(0, ('▼ ' if grp.isExpanded() else '▶ ') + base)
         tree.itemClicked.connect(on_tree_item)
         tabs.addTab(tree, '描画')
-        tabs.addTab(panel([('文字', lambda: self.set_mode('text')), ('色', self.pick_color)]), '文字')
         tabs.addTab(panel([('再生/停止', self.toggle_play), ('動画カット', self.cut_video)]), '動画')
         dock = QDockWidget('操作パネル', self); dock.setWidget(tabs)
         dock.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetMovable | QDockWidget.DockWidgetFeature.DockWidgetFloatable)

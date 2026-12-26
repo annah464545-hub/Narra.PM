@@ -1,17 +1,56 @@
 """Narra.Photo&Movie (Narra.PM) - simple photo/movie viewer & light editor."""
 import bisect, math, os, re, shutil, subprocess, sys
 from pathlib import Path
-from PyQt6.QtCore import Qt, QRect, QPoint, QPointF, QUrl, QFile, QFileInfo, QTimer
-from PyQt6.QtGui import QPixmap, QPainter, QPen, QColor, QFont, QImage, QImageReader, QTransform, QAction, QPolygon, QPainterPath
+from PyQt6.QtCore import Qt, QRect, QPoint, QPointF, QSize, QUrl, QFile, QFileInfo, QTimer
+from PyQt6.QtGui import QPixmap, QPainter, QPen, QColor, QFont, QIcon, QImage, QImageReader, QPalette, QTransform, QAction, QPolygon, QPainterPath
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QToolBar,
     QMessageBox, QInputDialog, QDockWidget, QTabWidget, QTreeWidget, QTreeWidgetItem, QColorDialog, QSlider, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QDialog, QSpinBox, QDialogButtonBox, QPlainTextEdit, QLabel as _QL)
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.56'
+VERSION = '0.1.57'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
+
+def toolbar_icon(kind, color):
+    # 上部メニューの記号は文字のままではフォント次第で小さく見える（特に戻す・回転・切り取り）ため、
+    # 36px表示でも同じ大きさに見えるよう線画アイコンとして描く。色はテーマの文字色に合わせる。
+    pm = QPixmap(144, 144); pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm); p.setRenderHint(QPainter.RenderHint.Antialiasing); p.scale(2, 2)
+    pen = QPen(color, 3.5); pen.setCapStyle(Qt.PenCapStyle.RoundCap); pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    p.setPen(pen); p.setBrush(Qt.BrushStyle.NoBrush)
+    def line(pts, w=3.5):
+        pen.setWidthF(w); p.setPen(pen)
+        path = QPainterPath(QPointF(*pts[0]))
+        for pt in pts[1:]: path.lineTo(QPointF(*pt))
+        p.drawPath(path)
+    if kind == 'file':
+        line([(20,64),(20,8),(44,8),(54,20),(54,64),(20,64)]); line([(44,8),(44,20),(54,20)])
+        for y in (34,44,54): line([(28,y),(46,y)], 2.5)
+    elif kind in ('prev','next'):
+        p.setBrush(color)
+        pts = [(48,14),(24,36),(48,58)] if kind == 'prev' else [(24,14),(48,36),(24,58)]
+        p.drawPolygon(QPolygon([QPoint(*pt) for pt in pts]))
+    elif kind == 'undo':
+        pts = [(20,28),(42,28)] + [(42+12*math.sin(a), 40-12*math.cos(a)) for a in (i/16*math.pi/2 for i in range(1,17))]
+        line(pts); line([(34,16),(18,28),(34,40)])
+    elif kind == 'rotate':
+        pts = [(36+19*math.cos(math.radians(a)), 38-19*math.sin(math.radians(a))) for a in range(30,-271,-5)]
+        line(pts)
+        (ex,ey),(px,py) = pts[-1], pts[-3]; tx,ty = ex-px, ey-py; n = math.hypot(tx,ty); tx,ty = tx/n, ty/n
+        tip = (ex+tx*7, ey+ty*7)
+        for sg in (1,-1): line([tip, (tip[0]-tx*12-ty*7*sg, tip[1]-ty*12+tx*7*sg)])
+    elif kind == 'crop':
+        p.drawEllipse(QPointF(24,52), 7, 7); p.drawEllipse(QPointF(24,20), 7, 7)
+        line([(29,47),(56,16)], 3); line([(29,25),(56,56)], 3)
+    elif kind == 'copy':
+        line([(12,12),(44,12),(44,44),(12,44),(12,12)]); line([(28,28),(60,28),(60,60),(28,60),(28,28)])
+    elif kind == 'trash':
+        line([(14,20),(58,20)]); line([(30,20),(30,12),(42,12),(42,20)])
+        line([(20,26),(52,26),(48,62),(24,62),(20,26)])
+        for x in (30,36,42): line([(x,34),(x,54)], 2.5)
+    p.end(); return QIcon(pm)
 
 def find_ffmpeg():
     # Narra.TV for Win と同じ順: exeと同じフォルダ → ffmpegフォルダ → PATH
@@ -525,16 +564,17 @@ class Main(QMainWindow):
         central = QWidget(); lay = QVBoxLayout(central)
         lay.addWidget(self.canvas, 1); lay.addWidget(self.video, 1); lay.addWidget(self.seek)
         self.setCentralWidget(central)
-        tb = QToolBar(); self.addToolBar(tb); tb.setMovable(False); tb.setStyleSheet('QToolButton{font-size:26px;padding:6px 10px}')
+        tb = QToolBar(); self.addToolBar(tb); tb.setMovable(False); tb.setIconSize(QSize(36,36)); tb.setStyleSheet('QToolButton{padding:6px 8px}')
+        icon_color = self.palette().color(QPalette.ColorRole.WindowText)
         from PyQt6.QtWidgets import QToolButton, QMenu
-        file_btn = QToolButton(); file_btn.setText('🗎'); file_btn.setToolTip('ファイル'); file_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        fm = QMenu(file_btn)
+        file_btn = QToolButton(); file_btn.setIcon(toolbar_icon('file', icon_color)); file_btn.setIconSize(QSize(36,36)); file_btn.setToolTip('ファイル'); file_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        fm = QMenu(file_btn); fm.setStyleSheet('QMenu{font-size:16px} QMenu::item{padding:8px 28px}')
         for label, fn in [('開く', self.open_file), ('貼り付け', self.paste_clipboard), ('保存', self.save), ('名前を付けて保存', self.save_as)]:
             act = fm.addAction(label); act.triggered.connect(fn)
         file_btn.setMenu(fm); tb.addWidget(file_btn)
-        for label, tip, fn in [('◀','前の画像',lambda: self.move(-1)), ('▶','次の画像',lambda: self.move(1)), ('↩','戻す',self.undo),
-                          ('↻','回転',self.rotate), ('✂','切り取り',self.start_crop), ('⧉','コピー',self.copy_image), ('🗑','削除',self.delete_file)]:
-            a = QAction(label, self); a.setToolTip(tip); a.triggered.connect(fn); tb.addAction(a)
+        for kind, tip, fn in [('prev','前の画像',lambda: self.move(-1)), ('next','次の画像',lambda: self.move(1)), ('undo','戻す',self.undo),
+                          ('rotate','回転',self.rotate), ('crop','切り取り',self.start_crop), ('copy','コピー',self.copy_image), ('trash','削除',self.delete_file)]:
+            a = QAction(toolbar_icon(kind, icon_color), '', self); a.setToolTip(tip); a.triggered.connect(fn); tb.addAction(a)
         # 右側の操作パネル（別窓にもできる）
         tabs = QTabWidget()
         def panel(items):

@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.62'
+VERSION = '0.1.63'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -50,6 +50,10 @@ def toolbar_icon(kind, color):
         line([(14,20),(58,20)]); line([(30,20),(30,12),(42,12),(42,20)])
         line([(20,26),(52,26),(48,62),(24,62),(20,26)])
         for x in (30,36,42): line([(x,34),(x,54)], 2.5)
+    elif kind == 'detach':
+        p.drawRoundedRect(8,8,34,34,6,6); p.drawRoundedRect(30,30,34,34,6,6)
+        line([(36,14),(14,36)]); line([(14,24),(14,36),(26,36)])
+        line([(36,58),(58,36)]); line([(46,36),(58,36),(58,48)])
     p.end(); return QIcon(pm)
 
 def find_ffmpeg():
@@ -423,7 +427,7 @@ class Canvas(QLabel):
         self.update()
         return val, ok
     def head_len(self):
-        return max(12, min(28, 10 + self.width * 2))
+        return max(12, min(28, 10 + self.pen_w * 2))
     @staticmethod
     def _fit_pts(r, unit):
         # 単位円上の頂点列を、ドラッグ範囲 r いっぱいに広げて返す
@@ -613,7 +617,7 @@ class Main(QMainWindow):
         dock.setStyleSheet('QDockWidget{font-size:16px}')
         title_w = QWidget(); tl = QHBoxLayout(title_w); tl.setContentsMargins(6,2,2,2)
         tl.addWidget(QLabel('操作パネル')); tl.addStretch(1)
-        float_btn = QPushButton('⧉'); float_btn.setFixedSize(36,36); float_btn.setStyleSheet('font-size:22px')
+        float_btn = QPushButton(); float_btn.setIcon(toolbar_icon('detach', icon_color)); float_btn.setIconSize(QSize(24,24)); float_btn.setFixedSize(30,30)
         float_btn.clicked.connect(lambda: dock.setFloating(not dock.isFloating())); tl.addWidget(float_btn)
         dock.setTitleBarWidget(title_w)
         zoom_w = QWidget(); zl = QHBoxLayout(zoom_w); zl.setContentsMargins(4, 0, 4, 0); zl.setSpacing(2)

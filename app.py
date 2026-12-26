@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.60'
+VERSION = '0.1.61'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -584,7 +584,7 @@ class Main(QMainWindow):
             lay.addStretch(1); return w
         # 階層表示: タブ「描画」の下は線／図形／塗りつぶしだけを最初に見せ、
         # グループ名をクリックした時だけ、その下の階層を開く（平置きにしない）。
-        draw_w = QWidget(); dl = QHBoxLayout(draw_w); dl.setContentsMargins(4,2,4,2)
+        draw_w = QWidget(); dl = QBoxLayout(QBoxLayout.Direction.TopToBottom, draw_w); dl.setContentsMargins(4,2,4,2)
         def group(name, items):
             box = QWidget(); bl = QVBoxLayout(box); bl.setContentsMargins(2,2,2,2)
             head = QPushButton('▶ '+name); head.setStyleSheet('text-align:left;font-weight:bold')

@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.61'
+VERSION = '0.1.62'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -423,7 +423,7 @@ class Canvas(QLabel):
         self.update()
         return val, ok
     def head_len(self):
-        return max(15, min(self.pix.width(), self.pix.height()) // 30) if self.pix else 20
+        return max(12, min(28, 10 + self.width * 2))
     @staticmethod
     def _fit_pts(r, unit):
         # 単位円上の頂点列を、ドラッグ範囲 r いっぱいに広げて返す
@@ -610,7 +610,12 @@ class Main(QMainWindow):
             dl.setDirection(QBoxLayout.Direction.LeftToRight if horiz else QBoxLayout.Direction.TopToBottom)
             tabs.setMaximumWidth(16777215 if horiz else 190)
         dock.dockLocationChanged.connect(on_dock)
-        dock.setStyleSheet('QDockWidget::title{font-size:16px} QDockWidget{font-size:16px}')
+        dock.setStyleSheet('QDockWidget{font-size:16px}')
+        title_w = QWidget(); tl = QHBoxLayout(title_w); tl.setContentsMargins(6,2,2,2)
+        tl.addWidget(QLabel('操作パネル')); tl.addStretch(1)
+        float_btn = QPushButton('⧉'); float_btn.setFixedSize(36,36); float_btn.setStyleSheet('font-size:22px')
+        float_btn.clicked.connect(lambda: dock.setFloating(not dock.isFloating())); tl.addWidget(float_btn)
+        dock.setTitleBarWidget(title_w)
         zoom_w = QWidget(); zl = QHBoxLayout(zoom_w); zl.setContentsMargins(4, 0, 4, 0); zl.setSpacing(2)
         self.zoom_spin = QSpinBox(); self.zoom_spin.setRange(1, 9999); self.zoom_spin.setSingleStep(25); self.zoom_spin.setValue(100); self.zoom_spin.setSuffix('%'); self.zoom_spin.setKeyboardTracking(False)
         self.zoom_spin.valueChanged.connect(lambda v: self.set_zoom_abs(v/100))

@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.57'
+VERSION = '0.1.58'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -564,10 +564,10 @@ class Main(QMainWindow):
         central = QWidget(); lay = QVBoxLayout(central)
         lay.addWidget(self.canvas, 1); lay.addWidget(self.video, 1); lay.addWidget(self.seek)
         self.setCentralWidget(central)
-        tb = QToolBar(); self.addToolBar(tb); tb.setMovable(False); tb.setIconSize(QSize(36,36)); tb.setStyleSheet('QToolButton{padding:6px 8px}')
+        tb = QToolBar(); self.addToolBar(tb); tb.setMovable(False); tb.setIconSize(QSize(30,30)); tb.setStyleSheet('QToolButton{padding:6px 8px}')
         icon_color = self.palette().color(QPalette.ColorRole.WindowText)
         from PyQt6.QtWidgets import QToolButton, QMenu
-        file_btn = QToolButton(); file_btn.setIcon(toolbar_icon('file', icon_color)); file_btn.setIconSize(QSize(36,36)); file_btn.setToolTip('ファイル'); file_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        file_btn = QToolButton(); file_btn.setIcon(toolbar_icon('file', icon_color)); file_btn.setIconSize(QSize(30,30)); file_btn.setToolTip('ファイル'); file_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         fm = QMenu(file_btn); fm.setStyleSheet('QMenu{font-size:16px} QMenu::item{padding:8px 28px}')
         for label, fn in [('開く', self.open_file), ('貼り付け', self.paste_clipboard), ('保存', self.save), ('名前を付けて保存', self.save_as)]:
             act = fm.addAction(label); act.triggered.connect(fn)
@@ -600,12 +600,9 @@ class Main(QMainWindow):
             fn = it.data(0, Qt.ItemDataRole.UserRole)
             if fn:
                 fn(); return
-            opening = not it.isExpanded()
-            for i in range(tree.topLevelItemCount()):
-                grp = tree.topLevelItem(i)
-                grp.setExpanded(opening and grp is it)
-                base = grp.data(0, Qt.ItemDataRole.UserRole + 1)[2:]
-                grp.setText(0, ('▼ ' if grp.isExpanded() else '▶ ') + base)
+            it.setExpanded(not it.isExpanded())
+            base = it.data(0, Qt.ItemDataRole.UserRole + 1)[2:]
+            it.setText(0, ('▼ ' if it.isExpanded() else '▶ ') + base)
         tree.itemClicked.connect(on_tree_item)
         tabs.addTab(tree, '描画')
         tabs.addTab(panel([('再生/停止', self.toggle_play), ('動画カット', self.cut_video)]), '動画')

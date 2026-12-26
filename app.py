@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.58'
+VERSION = '0.1.59'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -584,31 +584,27 @@ class Main(QMainWindow):
             lay.addStretch(1); return w
         # 階層表示: タブ「描画」の下は線／図形／塗りつぶしだけを最初に見せ、
         # グループ名をクリックした時だけ、その下の階層を開く（平置きにしない）。
-        tree = QTreeWidget(); tree.setHeaderHidden(True)
-        tree.setRootIsDecorated(False); tree.setIndentation(16); tree.setExpandsOnDoubleClick(False)
-        def node(parent, label, fn=None):
-            it = QTreeWidgetItem(parent, [label]); it.setData(0, Qt.ItemDataRole.UserRole, fn)
-            it.setData(0, Qt.ItemDataRole.UserRole + 1, label); return it
-        ln = node(tree, '▶ 線')
-        node(ln, '╱ 直線', lambda: self.set_mode('line')); node(ln, '⋀⋁ 折れ線', lambda: self.set_mode('polyline')); node(ln, '〜 曲線', lambda: self.set_mode('curve')); node(ln, '↗ 片矢印', lambda: self.set_mode('arrow')); node(ln, '↔ 両矢印', lambda: self.set_mode('darrow')); node(ln, '✎ フリーハンド', lambda: self.set_mode('freehand'))
-        sh = node(tree, '▶ 図形')
-        node(sh, '○ 円', lambda: self.set_mode('ellipse')); node(sh, '△ 三角', lambda: self.set_mode('triangle')); node(sh, '□ 四角', lambda: self.set_mode('rect')); node(sh, '⬠ 五角', lambda: self.set_mode('pentagon')); node(sh, '☆ 星', lambda: self.set_mode('star')); node(sh, '💬 吹き出し', lambda: self.set_mode('balloon')); node(sh, '♡ ハート', lambda: self.set_mode('heart'))
-        fl = node(tree, '▶ 塗りつぶし')
-        node(fl, '塗りつぶし', lambda: self.set_mode('fill'))
-        tx = node(tree, '▶ 文字'); node(tx, '文字', lambda: self.set_mode('text'))
-        def on_tree_item(it, col):
-            fn = it.data(0, Qt.ItemDataRole.UserRole)
-            if fn:
-                fn(); return
-            it.setExpanded(not it.isExpanded())
-            base = it.data(0, Qt.ItemDataRole.UserRole + 1)[2:]
-            it.setText(0, ('▼ ' if it.isExpanded() else '▶ ') + base)
-        tree.itemClicked.connect(on_tree_item)
-        tabs.addTab(tree, '描画')
+        draw_w = QWidget(); dl = QHBoxLayout(draw_w); dl.setContentsMargins(4,2,4,2)
+        def group(name, items):
+            box = QWidget(); bl = QVBoxLayout(box); bl.setContentsMargins(2,2,2,2)
+            head = QPushButton('▶ '+name); head.setStyleSheet('text-align:left;font-weight:bold')
+            body = QWidget(); yl = QVBoxLayout(body); yl.setContentsMargins(12,0,0,0)
+            for label, fn in items:
+                b = QPushButton(label); b.setStyleSheet('text-align:left;border:none'); b.clicked.connect(fn); yl.addWidget(b)
+            body.hide()
+            head.clicked.connect(lambda: (body.setVisible(not body.isVisible()), head.setText(('▼ ' if body.isVisible() else '▶ ')+name)))
+            bl.addWidget(head); bl.addWidget(body); bl.addStretch(1); dl.addWidget(box)
+        group('線', [('╱ 直線',lambda:self.set_mode('line')),('⋀⋁ 折れ線',lambda:self.set_mode('polyline')),('〜 曲線',lambda:self.set_mode('curve')),('↗ 片矢印',lambda:self.set_mode('arrow')),('↔ 両矢印',lambda:self.set_mode('darrow')),('✎ フリーハンド',lambda:self.set_mode('freehand'))])
+        group('図形', [('○ 円',lambda:self.set_mode('ellipse')),('△ 三角',lambda:self.set_mode('triangle')),('□ 四角',lambda:self.set_mode('rect')),('⬠ 五角',lambda:self.set_mode('pentagon')),('☆ 星',lambda:self.set_mode('star')),('💬 吹き出し',lambda:self.set_mode('balloon')),('♡ ハート',lambda:self.set_mode('heart'))])
+        group('塗りつぶし', [('塗りつぶし',lambda:self.set_mode('fill'))])
+        group('文字', [('文字',lambda:self.set_mode('text'))])
+        dl.addStretch(1)
+        tabs.addTab(draw_w, '描画')
         tabs.addTab(panel([('再生/停止', self.toggle_play), ('動画カット', self.cut_video)]), '動画')
         dock = QDockWidget('操作パネル', self); dock.setWidget(tabs)
         dock.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetMovable | QDockWidget.DockWidgetFeature.DockWidgetFloatable)
-        self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
+        dock.setAllowedAreas(Qt.DockWidgetArea.AllDockWidgetAreas); self.addDockWidget(Qt.DockWidgetArea.TopDockWidgetArea, dock)
+        dock.setStyleSheet('QDockWidget::title{font-size:16px} QDockWidget{font-size:16px}')
         zoom_w = QWidget(); zl = QHBoxLayout(zoom_w); zl.setContentsMargins(4, 0, 4, 0); zl.setSpacing(2)
         self.zoom_spin = QSpinBox(); self.zoom_spin.setRange(1, 9999); self.zoom_spin.setSingleStep(25); self.zoom_spin.setValue(100); self.zoom_spin.setSuffix('%'); self.zoom_spin.setKeyboardTracking(False)
         self.zoom_spin.valueChanged.connect(lambda v: self.set_zoom_abs(v/100))

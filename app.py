@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.71'
+VERSION = '0.1.72'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -781,7 +781,7 @@ class Main(QMainWindow):
     def pick_pkg_angle(self):
         c = self.canvas; ld = c.last_draw
         can = bool(ld and c.pix and ld[0].size() == c.pix.size()
-                   and ld[3] in ('ellipse','triangle','rect','pentagon','star','balloon','heart'))
+                    )
         orig_pix = QPixmap(c.pix) if can else None; orig_dirty = self.dirty
         def redraw(angle):
             if not can: return
@@ -997,6 +997,10 @@ class Main(QMainWindow):
         if c.isValid():
             self.canvas.pen_color = c
             fc = QColor(c); fc.setAlpha(255); self.canvas.fill_color = fc
+            ld=self.canvas.last_draw
+            if ld:
+                self.canvas.last_draw = ld[:5]+(QColor(c),)+ld[6:]
+                self.apply_style(self.canvas.pen_style)
     def open_file(self):
         filt = '画像・動画 (' + ' '.join('*' + e for e in sorted(IMG | VID)) + ');;すべてのファイル (*.*)'
         path, _ = QFileDialog.getOpenFileName(self, '開く', '', filt)

@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.67'
+VERSION = '0.1.68'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -581,6 +581,10 @@ class Canvas(QLabel):
                 p.translate(int(ox+self.start.x()*sx), int(oy+self.start.y()*sy)); p.rotate(self.preview_angle or 0)
                 diag = int((self.pix.width() + self.pix.height()) * sx)
                 [p.drawText(0, int((i+1)*p.font().pointSize()*1.15), line) for i, line in enumerate(text.splitlines())]
+            if getattr(self,'erase_preview',False):
+                d=max(4,round(self.pen_w*4*self.zoom)); cx,cy=self.width()//2,self.height()//2
+                p.setPen(QPen(QColor('#ffffff'),2)); p.setBrush(Qt.BrushStyle.NoBrush); p.drawEllipse(cx-d//2,cy-d//2,d,d)
+                p.setPen(QPen(QColor('#000000'),1)); p.drawEllipse(cx-d//2+2,cy-d//2+2,d-4,d-4)
         p.end()
 
 class Main(QMainWindow):
@@ -832,6 +836,7 @@ class Main(QMainWindow):
         btns = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         lay.addWidget(btns); btns.accepted.connect(dlg.accept); btns.rejected.connect(dlg.reject)
         orig_w = self.canvas.pen_w; orig_dirty = self.dirty
+        self.canvas.erase_preview = self.canvas.mode=='erase_pen'; self.canvas.update()
         def apply_w(v):
             self.canvas.pen_w = v; self.refresh_cursor()
             if self.canvas.mode in ('erase_pen','erase_part'): return
@@ -853,7 +858,9 @@ class Main(QMainWindow):
                 p.end()
                 c.set_pix(pix); self.dirty = True
         slider.valueChanged.connect(spin.setValue); spin.valueChanged.connect(slider.setValue); spin.valueChanged.connect(apply_w)
-        if dlg.exec() != QDialog.DialogCode.Accepted:
+        accepted = dlg.exec() == QDialog.DialogCode.Accepted
+        self.canvas.erase_preview=False; self.canvas.update()
+        if not accepted:
             apply_w(orig_w); self.dirty = orig_dirty
     def fit_zoom(self):
         c = self.canvas

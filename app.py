@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.64'
+VERSION = '0.1.65'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -139,6 +139,10 @@ class Canvas(QLabel):
             if not self._crop_drag and r.contains(pt):
                 self._crop_move = (pt, QRect(r))
             return
+        if self.mode == 'erase_part' and self.pix:
+            self.erase_part(self._to_img(e.position().toPoint())); return
+        if self.mode == 'erase_pen' and self.pix:
+            self.win.undo_stack.append((QPixmap(self.pix), self.win.dirty)); self._erasing=True; self.erase_at(self._to_img(e.position().toPoint())); return
         if self.mode == 'fill' and self.pix:
             self.flood_fill(self._to_img(e.position().toPoint())); return
         if self.mode and self.pix:
@@ -151,6 +155,29 @@ class Canvas(QLabel):
             r = self.crop_rect.intersected(self.pix.rect()); self.crop_rect = None; self.mode = None
             self.start = None; self.cur = None; self.win.set_image_pix(self.pix.copy(r)); self.win.refresh_cursor()
             self.win.statusBar().showMessage('切り取りました')
+    def erase_at(self, pt):
+        base=getattr(self,'base_pix',None)
+        if not base or base.size()!=self.pix.size(): return
+        r=max(2,self.pen_w*2)
+        pix=QPixmap(self.pix); p=QPainter(pix)
+        path=QPainterPath(); path.addEllipse(QPointF(pt),r,r); p.setClipPath(path)
+        p.drawPixmap(0,0,base); p.end(); self.set_pix(pix); self.win.dirty=True
+    def erase_part(self, pt):
+        base=getattr(self,'base_pix',None)
+        if not base or base.size()!=self.pix.size(): return
+        img=self.pix.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+        bimg=base.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+        w,h=img.width(),img.height()
+        if not img.rect().contains(pt): return
+        def diff(x,y): return img.pixel(x,y)!=bimg.pixel(x,y)
+        if not diff(pt.x(),pt.y()): return
+        seen=set(); stack=[(pt.x(),pt.y())]
+        while stack:
+            x,y=stack.pop()
+            if (x,y) in seen or not (0<=x<w and 0<=y<h) or not diff(x,y): continue
+            seen.add((x,y)); stack += [(x+1,y),(x-1,y),(x,y+1),(x,y-1)]
+        for x,y in seen: img.setPixel(x,y,bimg.pixel(x,y))
+        self.win.set_image_pix(QPixmap.fromImage(img))
     def flood_fill(self, pt):
         # 描いた図形の内側は、元画像の図柄を拾わず図形の形そのもので塗る
         ld = self.last_draw
@@ -332,6 +359,8 @@ class Canvas(QLabel):
                 if 't' in d: r.setTop(max(0, min(pt.y(), r.bottom()-10)))
                 if 'b' in d: r.setBottom(min(self.pix.height()-1, max(pt.y(), r.top()+10)))
             self.crop_rect = r; self.start = r.topLeft(); self.cur = r.bottomRight(); self.update(); return
+        if getattr(self,'_erasing',False):
+            self.erase_at(self._to_img(e.position().toPoint())); return
         if self.mode and self.start is not None:
             self.cur = self._to_img(e.position().toPoint())
             if self.mode == 'freehand':
@@ -342,6 +371,7 @@ class Canvas(QLabel):
             pos, pan0 = self._pan_from
             self.pan = pan0 + (e.position().toPoint() - pos); self._clamp_pan(); self.update()
     def mouseReleaseEvent(self, e):
+        if getattr(self,'_erasing',False): self._erasing=False; return
         if self._text_drag is not None:
             self._text_drag = None; return
         if self._pan_from is not None:
@@ -601,7 +631,8 @@ class Main(QMainWindow):
         group('線', [('╱ 直線',lambda:self.set_mode('line')),('⋀⋁ 折れ線',lambda:self.set_mode('polyline')),('〜 曲線',lambda:self.set_mode('curve')),('↗ 片矢印',lambda:self.set_mode('arrow')),('↔ 両矢印',lambda:self.set_mode('darrow')),('✎ フリーハンド',lambda:self.set_mode('freehand'))])
         group('図形', [('○ 円',lambda:self.set_mode('ellipse')),('△ 三角',lambda:self.set_mode('triangle')),('□ 四角',lambda:self.set_mode('rect')),('⬠ 五角',lambda:self.set_mode('pentagon')),('☆ 星',lambda:self.set_mode('star')),('💬 吹き出し',lambda:self.set_mode('balloon')),('♡ ハート',lambda:self.set_mode('heart'))])
         group('塗りつぶし', [('塗りつぶし',lambda:self.set_mode('fill'))])
-        group('文字', [('文字',lambda:self.set_mode('text'))])
+        group('文字', [('文字入力',lambda:self.set_mode('text'))])
+        group('消去', [('パーツ',lambda:self.set_mode('erase_part')),('全パーツ',lambda:self.erase_all()),('修正ペン',lambda:self.set_mode('erase_pen'))])
         dl.addStretch(1)
         tabs.addTab(draw_w, '描画')
         tabs.addTab(panel([('再生/停止', self.toggle_play), ('動画カット', self.cut_video)]), '動画')
@@ -650,8 +681,13 @@ class Main(QMainWindow):
         return r == QMessageBox.StandardButton.Yes
     def refresh_cursor(self):
         c = self.canvas
-        c.setCursor(Qt.CursorShape.CrossCursor if c.mode else
-                    Qt.CursorShape.OpenHandCursor if c.can_pan() else Qt.CursorShape.ArrowCursor)
+        if c.mode == 'erase_pen':
+            d=max(8,c.pen_w*4); pm=QPixmap(d+2,d+2); pm.fill(Qt.GlobalColor.transparent)
+            pp=QPainter(pm); pp.setPen(QPen(QColor('#000000'),2)); pp.drawEllipse(1,1,d,d); pp.setPen(QPen(QColor('#ffffff'),1)); pp.drawEllipse(2,2,d-2,d-2); pp.end()
+            from PyQt6.QtGui import QCursor; c.setCursor(QCursor(pm))
+        else:
+            c.setCursor(Qt.CursorShape.CrossCursor if c.mode else
+                        Qt.CursorShape.OpenHandCursor if c.can_pan() else Qt.CursorShape.ArrowCursor)
     def start_crop(self):
         if self.canvas.pending_text:
             self.set_mode('crop'); return
@@ -979,7 +1015,7 @@ class Main(QMainWindow):
             self.canvas.pan = QPoint(0, 0); self.undo_stack = []; self.canvas.last_draw = None; self.canvas.last_fill = None
             self.canvas.mode = None; self.canvas.crop_rect = None; self.canvas.start = None; self.canvas.cur = None
             self.zoom_spin.blockSignals(True); self.zoom_spin.setValue(100); self.zoom_spin.blockSignals(False); self.refresh_cursor()
-            self.canvas.set_pix(pix); self.fit_zoom()
+            self.canvas.set_pix(pix); self.canvas.base_pix = QPixmap(pix); self.fit_zoom()
     def move(self, d):
         if self.files and 0 <= self.idx + d < len(self.files) and self.confirm_discard():
             self.idx += d; self.show_file(self.files[self.idx])
@@ -993,6 +1029,10 @@ class Main(QMainWindow):
             self.undo_stack.append((QPixmap(self.canvas.pix), self.dirty))
             del self.undo_stack[:-20]  # 戻せるのは直近20回まで（メモリ対策）
         self.canvas.set_pix(pix); self.dirty = True
+    def erase_all(self):
+        c=self.canvas
+        if c.pix and getattr(c,'base_pix',None) and c.base_pix.size()==c.pix.size():
+            self.set_image_pix(QPixmap(c.base_pix)); self.statusBar().showMessage('描画をすべて消しました')
     def copy_image(self):
         # 動画表示中は前の画像が残っているので、コピーせず知らせる
         if self.video.isVisible() or not self.canvas.pix or self.canvas.pix.isNull():

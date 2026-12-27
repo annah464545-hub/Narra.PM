@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.68'
+VERSION = '0.1.69'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -839,7 +839,7 @@ class Main(QMainWindow):
         self.canvas.erase_preview = self.canvas.mode=='erase_pen'; self.canvas.update()
         def apply_w(v):
             self.canvas.pen_w = v; self.refresh_cursor()
-            if self.canvas.mode in ('erase_pen','erase_part'): return
+            if self.canvas.mode in ('erase_pen','erase_part'): self.canvas.update(); return
             c = self.canvas
             if c.last_draw and c.pix and c.last_draw[0].size() == c.pix.size():
                 base, a, b, mode, angle, color, style, was_fill, was_fill_color = c.last_draw[:9]

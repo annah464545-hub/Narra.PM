@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.70'
+VERSION = '0.1.71'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -411,7 +411,7 @@ class Canvas(QLabel):
                 self.draw_shape(p, self.start, end, self.head_len())
             p.end()
             self.last_draw = (QPixmap(self.pix), QPoint(self.start), QPoint(end), self.mode, angle, QColor(self.pen_color), self.pen_style, self.fill, QColor(self.fill_color), free_pts, self.wave_width, self.wave_pitch)
-            self.win.set_image_pix(pix, keep_last=True); QTimer.singleShot(0, self.win.pick_width)
+            self.win.set_image_pix(pix, keep_last=True); self.win.pkg.show()
         elif self.mode == 'text':
             text, ok = QInputDialog.getText(self, 'テキスト', '文字を入力')
             if ok and text:
@@ -681,6 +681,8 @@ class Main(QMainWindow):
         self.pkg_alpha = QPushButton('透過率'); self.pkg_alpha.clicked.connect(self.pick_alpha)
         self.pkg_wave = QPushButton('幅・ピッチ'); self.pkg_wave.clicked.connect(self.pick_wave)
         for b in (self.pkg_style, self.pkg_width, self.pkg_color, self.pkg_angle, self.pkg_alpha, self.pkg_wave): pl.addWidget(b)
+        self.pkg_ok = QPushButton('OK'); self.pkg_ok.setStyleSheet('background:#1953E3;color:white;font-weight:bold;padding:8px;border-radius:6px')
+        self.pkg_ok.clicked.connect(self.pkg_confirm); pl.addWidget(self.pkg_ok)
         self.pkg = pkg
         self.setAcceptDrops(True)
         self.statusBar().showMessage('ファイルを開いてください（ドラッグ＆ドロップもできます）')
@@ -773,6 +775,9 @@ class Main(QMainWindow):
             self.pkg_angle.setEnabled(not is_fill); self.pkg_alpha.setEnabled(is_fill); self.pkg_wave.setEnabled(self.canvas.mode in ('polyline','curve'))
             if self.canvas.mode: self.pkg.show()
             else: self.pkg.hide()
+    def pkg_confirm(self):
+        self.canvas.last_draw=None; self.canvas.last_fill=None; self.pkg.hide()
+        self.statusBar().showMessage('確定しました')
     def pick_pkg_angle(self):
         c = self.canvas; ld = c.last_draw
         can = bool(ld and c.pix and ld[0].size() == c.pix.size()

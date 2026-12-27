@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.65'
+VERSION = '0.1.66'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -618,6 +618,7 @@ class Main(QMainWindow):
             lay.addStretch(1); return w
         # 階層表示: タブ「描画」の下は線／図形／塗りつぶしだけを最初に見せ、
         # グループ名をクリックした時だけ、その下の階層を開く（平置きにしない）。
+        self._menu_btns = []
         draw_w = QWidget(); dl = QBoxLayout(QBoxLayout.Direction.TopToBottom, draw_w); dl.setContentsMargins(4,2,4,2)
         def group(name, items):
             box = QWidget(); bl = QVBoxLayout(box); bl.setContentsMargins(2,2,2,2)
@@ -625,6 +626,7 @@ class Main(QMainWindow):
             body = QWidget(); yl = QVBoxLayout(body); yl.setContentsMargins(12,0,0,0)
             for label, fn in items:
                 b = QPushButton(label); b.setStyleSheet('text-align:left;border:none'); b.clicked.connect(fn); yl.addWidget(b)
+                self._menu_btns.append((label,b))
             body.hide()
             head.clicked.connect(lambda: (body.setVisible(not body.isVisible()), head.setText(('▼ ' if body.isVisible() else '▶ ')+name)))
             bl.addWidget(head); bl.addWidget(body); bl.addStretch(1); dl.addWidget(box)
@@ -699,6 +701,10 @@ class Main(QMainWindow):
             self.canvas.start = self.canvas.crop_rect.topLeft(); self.canvas.cur = self.canvas.crop_rect.bottomRight()
             self.canvas.update(); self.statusBar().showMessage('辺をドラッグして絞り、内側をドラッグして移動、ダブルクリックで切り取り確定')
     def set_mode(self, m):
+        labels={'line':'直線','polyline':'折れ線','curve':'曲線','arrow':'片矢印','darrow':'両矢印','freehand':'フリーハンド','ellipse':'円','triangle':'三角','rect':'四角','pentagon':'五角','star':'星','balloon':'吹き出し','heart':'ハート','fill':'塗りつぶし','text':'文字入力','erase_part':'パーツ','erase_pen':'修正ペン'}
+        for label,b in getattr(self,'_menu_btns',[]):
+            sel = labels.get(m) and label.endswith(labels[m]) and not (m=='erase_part' and label=='全パーツ')
+            b.setStyleSheet('text-align:left;border:none;background:#add8e6;color:#000' if sel else 'text-align:left;border:none')
         if self.canvas.pending_text:
             self.statusBar().showMessage('文字を確定するか、調整画面の「やめる」を押してください')
             if getattr(self, '_text_ctl', None): self._text_ctl.raise_(); self._text_ctl.activateWindow()
@@ -827,7 +833,8 @@ class Main(QMainWindow):
         lay.addWidget(btns); btns.accepted.connect(dlg.accept); btns.rejected.connect(dlg.reject)
         orig_w = self.canvas.pen_w; orig_dirty = self.dirty
         def apply_w(v):
-            self.canvas.pen_w = v
+            self.canvas.pen_w = v; self.refresh_cursor()
+            if self.canvas.mode in ('erase_pen','erase_part'): return
             c = self.canvas
             if c.last_draw and c.pix and c.last_draw[0].size() == c.pix.size():
                 base, a, b, mode, angle, color, style, was_fill, was_fill_color = c.last_draw[:9]

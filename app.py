@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.74'
+VERSION = '0.1.75'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -645,7 +645,7 @@ class Main(QMainWindow):
             head.clicked.connect(lambda: (body.setVisible(not body.isVisible()), head.setText(('▼ ' if body.isVisible() else '▶ ')+name)))
             bl.addWidget(head); bl.addWidget(body); bl.addStretch(1); dl.addWidget(box)
         group('線', [('╱ 直線',lambda:self.set_mode('line')),('⋀⋁ 折れ線',lambda:self.set_mode('polyline')),('〜 曲線',lambda:self.set_mode('curve')),('↗ 片矢印',lambda:self.set_mode('arrow')),('↔ 両矢印',lambda:self.set_mode('darrow')),('✎ フリーハンド',lambda:self.set_mode('freehand'))])
-        group('図形', [('○ 円',lambda:self.set_mode('ellipse')),('△ 三角',lambda:self.set_mode('triangle')),('□ 四角',lambda:self.set_mode('rect')),('⬠ 五角',lambda:self.set_mode('pentagon')),('☆ 星',lambda:self.set_mode('star')),('💬 吹き出し',lambda:self.set_mode('balloon')),('♡ ハート',lambda:self.set_mode('heart'))])
+        group('図形', [('○ 円',lambda:self.set_mode('ellipse')),('△ 三角',lambda:self.set_mode('triangle')),('□ 四角',lambda:self.set_mode('rect')),('⬠ 五角',lambda:self.set_mode('pentagon')),('☆ 星',lambda:self.set_mode('star')),('🗨 吹き出し',lambda:self.set_mode('balloon')),('♡ ハート',lambda:self.set_mode('heart'))])
         group('塗りつぶし', [('塗りつぶし',lambda:self.set_mode('fill'))])
         group('文字', [('文字入力',lambda:self.set_mode('text'))])
         group('消去', [('パーツ',lambda:self.set_mode('erase_part')),('全パーツ',lambda:self.erase_all()),('修正ペン',lambda:self.set_mode('erase_pen'))])

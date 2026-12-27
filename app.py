@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.72'
+VERSION = '0.1.73'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -683,6 +683,7 @@ class Main(QMainWindow):
         for b in (self.pkg_style, self.pkg_width, self.pkg_color, self.pkg_angle, self.pkg_alpha, self.pkg_wave): pl.addWidget(b)
         self.pkg_ok = QPushButton('OK'); self.pkg_ok.setStyleSheet('background:#1953E3;color:white;font-weight:bold;padding:8px;border-radius:6px')
         self.pkg_ok.clicked.connect(self.pkg_confirm); pl.addWidget(self.pkg_ok)
+        close_btn = QPushButton('閉じる'); close_btn.clicked.connect(lambda: self.pkg.hide()); pl.addWidget(close_btn)
         self.pkg = pkg
         self.setAcceptDrops(True)
         self.statusBar().showMessage('ファイルを開いてください（ドラッグ＆ドロップもできます）')
@@ -776,7 +777,7 @@ class Main(QMainWindow):
             if self.canvas.mode: self.pkg.show()
             else: self.pkg.hide()
     def pkg_confirm(self):
-        self.canvas.last_draw=None; self.canvas.last_fill=None; self.pkg.hide()
+        self.canvas.last_draw=None; self.canvas.last_fill=None
         self.statusBar().showMessage('確定しました')
     def pick_pkg_angle(self):
         c = self.canvas; ld = c.last_draw
@@ -789,7 +790,7 @@ class Main(QMainWindow):
             pix = QPixmap(base); p = QPainter(pix)
             pen = QPen(color, c.eff_width(), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
             if angle:
-                ctr = QRect(a, b).normalized().center(); p.translate(ctr.x(), ctr.y()); p.rotate(angle); p.translate(-ctr.x(), -ctr.y())
+                ctr = a if mode in ('line','polyline','curve','arrow','darrow','freehand') else QRect(a, b).normalized().center(); p.translate(ctr.x(), ctr.y()); p.rotate(angle); p.translate(-ctr.x(), -ctr.y())
             old_mode, old_fill, old_fc = c.mode, c.fill, c.fill_color
             c.mode = mode; c.fill = was_fill; c.fill_color = was_fc; c.draw_shape(p, a, b, c.head_len())
             c.mode = old_mode; c.fill = old_fill; c.fill_color = old_fc; p.end()
@@ -864,7 +865,7 @@ class Main(QMainWindow):
                 pix = QPixmap(base); p = QPainter(pix)
                 pen = QPen(color, c.eff_width(), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
                 if angle:
-                    ctr = QRect(a, b).normalized().center(); p.translate(ctr.x(), ctr.y()); p.rotate(angle); p.translate(-ctr.x(), -ctr.y())
+                    ctr = a if mode in ('line','polyline','curve','arrow','darrow','freehand') else QRect(a, b).normalized().center(); p.translate(ctr.x(), ctr.y()); p.rotate(angle); p.translate(-ctr.x(), -ctr.y())
                 if mode == 'freehand' and len(c.last_draw) > 9 and c.last_draw[9]:
                     p.drawPolyline(QPolygon(c.last_draw[9]))
                 else:
@@ -954,7 +955,7 @@ class Main(QMainWindow):
             pix = QPixmap(base); p = QPainter(pix)
             pen = QPen(color, c.eff_width(), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
             if angle:
-                ctr = QRect(a, b).normalized().center(); p.translate(ctr.x(), ctr.y()); p.rotate(angle); p.translate(-ctr.x(), -ctr.y())
+                ctr = a if mode in ('line','polyline','curve','arrow','darrow','freehand') else QRect(a, b).normalized().center(); p.translate(ctr.x(), ctr.y()); p.rotate(angle); p.translate(-ctr.x(), -ctr.y())
             old_mode, old_fill, old_fc = c.mode, c.fill, c.fill_color
             c.mode = mode; c.fill = was_fill; c.fill_color = QColor(fc); c.draw_shape(p, a, b, c.head_len())
             c.mode = old_mode; c.fill = old_fill; c.fill_color = old_fc; p.end()

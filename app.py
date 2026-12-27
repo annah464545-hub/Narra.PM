@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.73'
+VERSION = '0.1.74'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -774,8 +774,7 @@ class Main(QMainWindow):
         if hasattr(self, 'pkg'):
             is_fill = self.canvas.mode == 'fill'
             self.pkg_angle.setEnabled(not is_fill); self.pkg_alpha.setEnabled(is_fill); self.pkg_wave.setEnabled(self.canvas.mode in ('polyline','curve'))
-            if self.canvas.mode: self.pkg.show()
-            else: self.pkg.hide()
+            if self.canvas.mode: self.pkg.show()  # 閉じるのは「閉じる」ボタンか×だけ
     def pkg_confirm(self):
         self.canvas.last_draw=None; self.canvas.last_fill=None
         self.statusBar().showMessage('確定しました')
@@ -791,13 +790,20 @@ class Main(QMainWindow):
             pen = QPen(color, c.eff_width(), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
             if angle:
                 ctr = a if mode in ('line','polyline','curve','arrow','darrow','freehand') else QRect(a, b).normalized().center(); p.translate(ctr.x(), ctr.y()); p.rotate(angle); p.translate(-ctr.x(), -ctr.y())
-            old_mode, old_fill, old_fc = c.mode, c.fill, c.fill_color
-            c.mode = mode; c.fill = was_fill; c.fill_color = was_fc; c.draw_shape(p, a, b, c.head_len())
-            c.mode = old_mode; c.fill = old_fill; c.fill_color = old_fc; p.end()
+            if mode == 'freehand' and len(ld) > 9 and ld[9]:
+                p.drawPolyline(QPolygon(ld[9]))
+            else:
+                old_mode, old_fill, old_fc = c.mode, c.fill, c.fill_color
+                old_wave = (c.wave_width, c.wave_pitch)
+                if len(ld) > 11: c.wave_width, c.wave_pitch = ld[10], ld[11]
+                c.mode = mode; c.fill = was_fill; c.fill_color = was_fc; c.draw_shape(p, a, b, c.head_len())
+                c.mode = old_mode; c.fill = old_fill; c.fill_color = old_fc; c.wave_width, c.wave_pitch = old_wave
+            p.end()
             c.set_pix(pix); self.dirty = True
-        val, ok = c.ask_angle('角度', c.shape_angle, on_change=redraw)
+        val, ok = c.ask_angle('角度', ld[4] if can else c.shape_angle, on_change=redraw)
         if ok:
-            c.shape_angle = val
+            if can and ld[3] in ('ellipse','triangle','rect','pentagon','star','balloon','heart'): c.shape_angle = val
+            elif not can: c.shape_angle = val
             if can:
                 c.last_draw = ld[:4] + (val,) + ld[5:]; redraw(val)
         elif can:
@@ -831,7 +837,7 @@ class Main(QMainWindow):
         pix = QPixmap(base); p = QPainter(pix)
         pen = QPen(color, c.eff_width(), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
         if angle:
-            ctr = QRect(a, b).normalized().center(); p.translate(ctr.x(), ctr.y()); p.rotate(angle); p.translate(-ctr.x(), -ctr.y())
+            ctr = a if mode in ('line','polyline','curve','arrow','darrow','freehand') else QRect(a, b).normalized().center(); p.translate(ctr.x(), ctr.y()); p.rotate(angle); p.translate(-ctr.x(), -ctr.y())
         if mode == 'freehand' and len(c.last_draw) > 9 and c.last_draw[9]:
             p.drawPolyline(QPolygon(c.last_draw[9]))
         else:
@@ -918,6 +924,7 @@ class Main(QMainWindow):
             base, a, b, mode, angle, color, style, was_fill, was_fc = c.last_draw[:9]
             pix = QPixmap(base); p = QPainter(pix)
             pen = QPen(color, c.eff_width(), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
+            if angle: p.translate(a.x(), a.y()); p.rotate(angle); p.translate(-a.x(), -a.y())
             old_mode = c.mode; c.mode = mode; c.draw_shape(p, a, b, c.head_len()); c.mode = old_mode; p.end()
             c.set_pix(pix); c.update(); self.dirty = True
             c.last_draw = tuple(c.last_draw[:10]) + (c.wave_width, c.wave_pitch)
@@ -996,12 +1003,23 @@ class Main(QMainWindow):
     def pick_color(self):
         c = QColorDialog.getColor(self.canvas.pen_color, self)
         if c.isValid():
-            self.canvas.pen_color = c
-            fc = QColor(c); fc.setAlpha(255); self.canvas.fill_color = fc
-            ld=self.canvas.last_draw
+            cv = self.canvas; cv.pen_color = c
+            fc = QColor(c); fc.setAlpha(255); cv.fill_color = fc
+            ld = cv.last_draw
             if ld:
-                self.canvas.last_draw = ld[:5]+(QColor(c),)+ld[6:]
-                self.apply_style(self.canvas.pen_style)
+                # 塗った図形は中身も新しい色に（透過率はそのまま）
+                new_fc = QColor(c); new_fc.setAlpha(ld[8].alpha())
+                cv.last_draw = ld[:5] + (QColor(c), ld[6], ld[7], new_fc) + tuple(ld[9:])
+                if ld[7]: cv.fill_color = QColor(new_fc)
+                self.apply_style(cv.pen_style)
+            elif cv.last_fill and cv.pix and cv.last_fill[0].size() == cv.pix.size():
+                # 塗りつぶした直後なら、その塗った部分も新しい色に（透過率はそのまま）
+                base, runs, col = cv.last_fill; col = QColor(c); col.setAlpha(cv.last_fill[2].alpha())
+                img = base.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+                ptr = img.bits(); ptr.setsize(img.sizeInBytes()); data = memoryview(ptr)
+                buf = bytearray(data); _blend_runs(buf, img.bytesPerLine(), runs, col); data[:] = buf
+                cv.last_fill = (base, runs, col); cv.fill_color = QColor(col)
+                cv.set_pix(QPixmap.fromImage(img)); self.dirty = True
     def open_file(self):
         filt = '画像・動画 (' + ' '.join('*' + e for e in sorted(IMG | VID)) + ');;すべてのファイル (*.*)'
         path, _ = QFileDialog.getOpenFileName(self, '開く', '', filt)

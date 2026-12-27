@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.66'
+VERSION = '0.1.67'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -683,8 +683,12 @@ class Main(QMainWindow):
         return r == QMessageBox.StandardButton.Yes
     def refresh_cursor(self):
         c = self.canvas
+        labels={'line':'直線','polyline':'折れ線','curve':'曲線','arrow':'片矢印','darrow':'両矢印','freehand':'フリーハンド','ellipse':'円','triangle':'三角','rect':'四角','pentagon':'五角','star':'星','balloon':'吹き出し','heart':'ハート','fill':'塗りつぶし','text':'文字入力','erase_part':'パーツ','erase_pen':'修正ペン'}
+        for label,b in getattr(self,'_menu_btns',[]):
+            sel = labels.get(c.mode) and label.endswith(labels[c.mode]) and not (c.mode=='erase_part' and label=='全パーツ')
+            b.setStyleSheet('text-align:left;border:none;background:#add8e6;color:#000' if sel else 'text-align:left;border:none')
         if c.mode == 'erase_pen':
-            d=max(8,c.pen_w*4); pm=QPixmap(d+2,d+2); pm.fill(Qt.GlobalColor.transparent)
+            d=max(4,min(1024,round(c.pen_w*4*c.zoom))); pm=QPixmap(d+2,d+2); pm.fill(Qt.GlobalColor.transparent)
             pp=QPainter(pm); pp.setPen(QPen(QColor('#000000'),2)); pp.drawEllipse(1,1,d,d); pp.setPen(QPen(QColor('#ffffff'),1)); pp.drawEllipse(2,2,d-2,d-2); pp.end()
             from PyQt6.QtGui import QCursor; c.setCursor(QCursor(pm))
         else:
@@ -701,10 +705,6 @@ class Main(QMainWindow):
             self.canvas.start = self.canvas.crop_rect.topLeft(); self.canvas.cur = self.canvas.crop_rect.bottomRight()
             self.canvas.update(); self.statusBar().showMessage('辺をドラッグして絞り、内側をドラッグして移動、ダブルクリックで切り取り確定')
     def set_mode(self, m):
-        labels={'line':'直線','polyline':'折れ線','curve':'曲線','arrow':'片矢印','darrow':'両矢印','freehand':'フリーハンド','ellipse':'円','triangle':'三角','rect':'四角','pentagon':'五角','star':'星','balloon':'吹き出し','heart':'ハート','fill':'塗りつぶし','text':'文字入力','erase_part':'パーツ','erase_pen':'修正ペン'}
-        for label,b in getattr(self,'_menu_btns',[]):
-            sel = labels.get(m) and label.endswith(labels[m]) and not (m=='erase_part' and label=='全パーツ')
-            b.setStyleSheet('text-align:left;border:none;background:#add8e6;color:#000' if sel else 'text-align:left;border:none')
         if self.canvas.pending_text:
             self.statusBar().showMessage('文字を確定するか、調整画面の「やめる」を押してください')
             if getattr(self, '_text_ctl', None): self._text_ctl.raise_(); self._text_ctl.activateWindow()
@@ -859,7 +859,7 @@ class Main(QMainWindow):
         c = self.canvas
         if c.pix and c.width() > 0:
             c.zoom = min(c.width()/c.pix.width(), c.height()/c.pix.height(), 1.0)
-            c.pan = QPoint(0, 0); c.update_view()
+            c.pan = QPoint(0, 0); c.update_view(); self.refresh_cursor()
     def _zoom_cap(self):
         c = self.canvas
         if not c.pix: return 99.0

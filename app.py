@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.76'
+VERSION = '0.1.77'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -645,16 +645,25 @@ class Main(QMainWindow):
             head.clicked.connect(lambda: (body.setVisible(not body.isVisible()), head.setText(('▼ ' if body.isVisible() else '▶ ')+name)))
             bl.addWidget(head); bl.addWidget(body); bl.addStretch(1); dl.addWidget(box)
         group('線', [('╱ 直線',lambda:self.set_mode('line')),('⋀⋁ 折れ線',lambda:self.set_mode('polyline')),('〜 曲線',lambda:self.set_mode('curve')),('↗ 片矢印',lambda:self.set_mode('arrow')),('↔ 両矢印',lambda:self.set_mode('darrow')),('✎ フリーハンド',lambda:self.set_mode('freehand'))])
-        group('図形', [('○ 円',lambda:self.set_mode('ellipse')),('△ 三角',lambda:self.set_mode('triangle')),('□ 四角',lambda:self.set_mode('rect')),('⬠ 五角',lambda:self.set_mode('pentagon')),('☆ 星',lambda:self.set_mode('star')),('吹き出し',lambda:self.set_mode('balloon')),('♡ ハート',lambda:self.set_mode('heart'))])
+        group('図形', [('円',lambda:self.set_mode('ellipse')),('三角',lambda:self.set_mode('triangle')),('四角',lambda:self.set_mode('rect')),('五角',lambda:self.set_mode('pentagon')),('星',lambda:self.set_mode('star')),('吹き出し',lambda:self.set_mode('balloon')),('ハート',lambda:self.set_mode('heart'))])
         group('塗りつぶし', [('塗りつぶし',lambda:self.set_mode('fill'))])
         group('文字', [('文字入力',lambda:self.set_mode('text'))])
         group('消去', [('パーツ',lambda:self.set_mode('erase_part')),('全パーツ',lambda:self.erase_all()),('修正ペン',lambda:self.set_mode('erase_pen'))])
         for label,b in self._menu_btns:
-            if label=='吹き出し':
+            if label in ('円','三角','四角','五角','星','吹き出し','ハート'):
                 pm=QPixmap(36,36); pm.fill(Qt.GlobalColor.transparent); pp=QPainter(pm); pp.setRenderHint(QPainter.RenderHint.Antialiasing)
                 pp.setPen(QPen(self.palette().color(QPalette.ColorRole.WindowText),2.5)); pp.setBrush(Qt.BrushStyle.NoBrush)
-                pp.drawEllipse(4,6,28,20); pp.drawLine(12,25,9,33); pp.drawLine(9,33,19,26); pp.end()
-                b.setIcon(QIcon(pm)); b.setIconSize(QSize(18,18))
+                if label=='円': pp.drawEllipse(6,6,24,24)
+                elif label=='三角': pp.drawPolygon(QPolygon([QPoint(18,5),QPoint(32,30),QPoint(4,30)]))
+                elif label=='四角': pp.drawRect(6,6,24,24)
+                elif label=='五角':
+                    import math as _m; pp.drawPolygon(QPolygon([QPoint(int(18+14*_m.cos(-_m.pi/2+i*2*_m.pi/5)),int(18+14*_m.sin(-_m.pi/2+i*2*_m.pi/5))) for i in range(5)]))
+                elif label=='星':
+                    import math as _m; pp.drawPolygon(QPolygon([QPoint(int(18+(15 if i%2==0 else 6)*_m.cos(-_m.pi/2+i*_m.pi/5)),int(18+(15 if i%2==0 else 6)*_m.sin(-_m.pi/2+i*_m.pi/5))) for i in range(10)]))
+                elif label=='吹き出し': pp.drawEllipse(4,6,28,20); pp.drawLine(12,25,9,33); pp.drawLine(9,33,19,26)
+                elif label=='ハート':
+                    path=QPainterPath(); path.moveTo(18,31); path.cubicTo(4,20,5,6,12,6); path.cubicTo(16,6,18,10,18,13); path.cubicTo(18,10,20,6,24,6); path.cubicTo(31,6,32,20,18,31); pp.drawPath(path)
+                pp.end(); b.setIcon(QIcon(pm)); b.setIconSize(QSize(18,18))
         dl.addStretch(1)
         tabs.addTab(draw_w, '描画')
         tabs.addTab(panel([('再生/停止', self.toggle_play), ('動画カット', self.cut_video)]), '動画')

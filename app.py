@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.78'
+VERSION = '0.1.79'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -126,6 +126,8 @@ class Canvas(QLabel):
         y = (p.y()-oy) * self.pix.height() / max(self.pm.height(),1)
         return QPoint(int(x), int(y))
     def mousePressEvent(self, e):
+        if getattr(self,'move_mode',False) and self.last_draw and self.pix:
+            self._move_from=self._to_img(e.position().toPoint()); return
         if self.pending_text and self.pix:
             self._text_drag = (self._to_img(e.position().toPoint()), QPoint(self.text_pos)); return
         if self.mode == 'crop' and self.crop_rect is not None:
@@ -364,6 +366,12 @@ class Canvas(QLabel):
                 if 't' in d: r.setTop(max(0, min(pt.y(), r.bottom()-10)))
                 if 'b' in d: r.setBottom(min(self.pix.height()-1, max(pt.y(), r.top()+10)))
             self.crop_rect = r; self.start = r.topLeft(); self.cur = r.bottomRight(); self.update(); return
+        if getattr(self,'_move_from',None) is not None:
+            pt=self._to_img(e.position().toPoint()); d=pt-self._move_from; self._move_from=pt
+            ld=self.last_draw
+            free=[q+d for q in ld[9]] if len(ld)>9 and ld[9] else (ld[9] if len(ld)>9 else None)
+            self.last_draw=(ld[0],ld[1]+d,ld[2]+d)+ld[3:9]+(free,)+ld[10:]
+            self.win.apply_style(self.pen_style); return
         if getattr(self,'_erasing',False):
             pt=self._to_img(e.position().toPoint()); last=getattr(self,'_erase_last',pt)
             # 速くドラッグしても点々にならないよう、前の位置から線状に消す
@@ -381,6 +389,13 @@ class Canvas(QLabel):
             pos, pan0 = self._pan_from
             self.pan = pan0 + (e.position().toPoint() - pos); self._clamp_pan(); self.update()
     def mouseReleaseEvent(self, e):
+        if getattr(self,'_move_from',None) is not None: self._move_from=None; return
+        if getattr(self,'_move_from',None) is not None:
+            pt=self._to_img(e.position().toPoint()); d=pt-self._move_from; self._move_from=pt
+            ld=self.last_draw
+            free=[q+d for q in ld[9]] if len(ld)>9 and ld[9] else (ld[9] if len(ld)>9 else None)
+            self.last_draw=(ld[0],ld[1]+d,ld[2]+d)+ld[3:9]+(free,)+ld[10:]
+            self.win.apply_style(self.pen_style); return
         if getattr(self,'_erasing',False): self._erasing=False; self._erase_last=None; return
         if self._text_drag is not None:
             self._text_drag = None; return
@@ -687,6 +702,7 @@ class Main(QMainWindow):
         self.pkg_alpha = QPushButton('透過率'); self.pkg_alpha.clicked.connect(self.pick_alpha)
         self.pkg_wave = QPushButton('幅・ピッチ'); self.pkg_wave.clicked.connect(self.pick_wave)
         for b in (self.pkg_style, self.pkg_width, self.pkg_color, self.pkg_angle, self.pkg_alpha, self.pkg_wave): pl.addWidget(b)
+        move_btn = QPushButton('移動'); move_btn.clicked.connect(lambda: setattr(self.canvas,'move_mode',True) or self.statusBar().showMessage('ドラッグで移動できます')); pl.addWidget(move_btn)
         self.pkg_ok = QPushButton('OK'); self.pkg_ok.setStyleSheet('background:#1953E3;color:white;font-weight:bold;padding:8px;border-radius:6px')
         self.pkg_ok.clicked.connect(self.pkg_confirm); pl.addWidget(self.pkg_ok)
         close_btn = QPushButton('閉じる'); close_btn.clicked.connect(lambda: self.pkg.hide()); pl.addWidget(close_btn)

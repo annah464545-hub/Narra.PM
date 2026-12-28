@@ -13,10 +13,15 @@ jobs:
           python-version: '3.12'
       - run: pip install -r requirements.txt pyinstaller
       - run: pyinstaller --noconfirm --clean --windowed --name "Narra.PM" --icon icon.ico app.py
+      - id: ver
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path app.py -Pattern "VERSION = '(.+)'").Matches[0].Groups[1].Value
+          "version=$v" >> $env:GITHUB_OUTPUT
       - shell: pwsh
-        run: Compress-Archive -Path "dist/Narra.PM" -DestinationPath "Narra.PM-v0.1.0.zip"
+        run: Compress-Archive -Path "dist/Narra.PM" -DestinationPath "Narra.PM-v${{ steps.ver.outputs.version }}.zip"
       - uses: actions/upload-artifact@v4
         with:
-          name: Narra.PM-v0.1.0
-          path: Narra.PM-v0.1.0.zip
+          name: Narra.PM-v${{ steps.ver.outputs.version }}
+          path: Narra.PM-v${{ steps.ver.outputs.version }}.zip
           retention-days: 2

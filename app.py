@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.77'
+VERSION = '0.1.78'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -649,21 +649,12 @@ class Main(QMainWindow):
         group('塗りつぶし', [('塗りつぶし',lambda:self.set_mode('fill'))])
         group('文字', [('文字入力',lambda:self.set_mode('text'))])
         group('消去', [('パーツ',lambda:self.set_mode('erase_part')),('全パーツ',lambda:self.erase_all()),('修正ペン',lambda:self.set_mode('erase_pen'))])
+        self._shape_btns = {}
         for label,b in self._menu_btns:
             if label in ('円','三角','四角','五角','星','吹き出し','ハート'):
-                pm=QPixmap(36,36); pm.fill(Qt.GlobalColor.transparent); pp=QPainter(pm); pp.setRenderHint(QPainter.RenderHint.Antialiasing)
-                pp.setPen(QPen(self.palette().color(QPalette.ColorRole.WindowText),2.5)); pp.setBrush(Qt.BrushStyle.NoBrush)
-                if label=='円': pp.drawEllipse(6,6,24,24)
-                elif label=='三角': pp.drawPolygon(QPolygon([QPoint(18,5),QPoint(32,30),QPoint(4,30)]))
-                elif label=='四角': pp.drawRect(6,6,24,24)
-                elif label=='五角':
-                    import math as _m; pp.drawPolygon(QPolygon([QPoint(int(18+14*_m.cos(-_m.pi/2+i*2*_m.pi/5)),int(18+14*_m.sin(-_m.pi/2+i*2*_m.pi/5))) for i in range(5)]))
-                elif label=='星':
-                    import math as _m; pp.drawPolygon(QPolygon([QPoint(int(18+(15 if i%2==0 else 6)*_m.cos(-_m.pi/2+i*_m.pi/5)),int(18+(15 if i%2==0 else 6)*_m.sin(-_m.pi/2+i*_m.pi/5))) for i in range(10)]))
-                elif label=='吹き出し': pp.drawEllipse(4,6,28,20); pp.drawLine(12,25,9,33); pp.drawLine(9,33,19,26)
-                elif label=='ハート':
-                    path=QPainterPath(); path.moveTo(18,31); path.cubicTo(4,20,5,6,12,6); path.cubicTo(16,6,18,10,18,13); path.cubicTo(18,10,20,6,24,6); path.cubicTo(31,6,32,20,18,31); pp.drawPath(path)
-                pp.end(); b.setIcon(QIcon(pm)); b.setIconSize(QSize(18,18))
+                self._shape_btns[label] = b
+                b.setIcon(self.shape_icon(label, self.palette().color(QPalette.ColorRole.WindowText))); b.setIconSize(QSize(18,18))
+        self._shape_icon_sel = ''
         dl.addStretch(1)
         tabs.addTab(draw_w, '描画')
         tabs.addTab(panel([('再生/停止', self.toggle_play), ('動画カット', self.cut_video)]), '動画')
@@ -713,12 +704,32 @@ class Main(QMainWindow):
         if not self.dirty: return True
         r = QMessageBox.question(self, '未保存の編集', '編集が保存されていません。破棄して移動しますか？')
         return r == QMessageBox.StandardButton.Yes
+    def shape_icon(self, label, color):
+        # 図形アイコンは全部同じ線画・同じ太さで描く。色は呼び出し側が決める
+        # （通常はテーマの文字色、選択中は水色ハイライトの上で読める黒）。
+        pm=QPixmap(36,36); pm.fill(Qt.GlobalColor.transparent); pp=QPainter(pm); pp.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pp.setPen(QPen(color,2.5)); pp.setBrush(Qt.BrushStyle.NoBrush)
+        if label=='円': pp.drawEllipse(6,6,24,24)
+        elif label=='三角': pp.drawPolygon(QPolygon([QPoint(18,5),QPoint(32,30),QPoint(4,30)]))
+        elif label=='四角': pp.drawRect(6,6,24,24)
+        elif label=='五角': pp.drawPolygon(QPolygon([QPoint(int(18+14*math.cos(-math.pi/2+i*2*math.pi/5)),int(18+14*math.sin(-math.pi/2+i*2*math.pi/5))) for i in range(5)]))
+        elif label=='星': pp.drawPolygon(QPolygon([QPoint(int(18+(15 if i%2==0 else 6)*math.cos(-math.pi/2+i*math.pi/5)),int(18+(15 if i%2==0 else 6)*math.sin(-math.pi/2+i*math.pi/5))) for i in range(10)]))
+        elif label=='吹き出し': pp.drawEllipse(4,6,28,20); pp.drawLine(12,25,9,33); pp.drawLine(9,33,19,26)
+        elif label=='ハート':
+            path=QPainterPath(); path.moveTo(18,31); path.cubicTo(4,20,5,6,12,6); path.cubicTo(16,6,18,10,18,13); path.cubicTo(18,10,20,6,24,6); path.cubicTo(31,6,32,20,18,31); pp.drawPath(path)
+        pp.end(); return QIcon(pm)
     def refresh_cursor(self):
         c = self.canvas
         labels={'line':'直線','polyline':'折れ線','curve':'曲線','arrow':'片矢印','darrow':'両矢印','freehand':'フリーハンド','ellipse':'円','triangle':'三角','rect':'四角','pentagon':'五角','star':'星','balloon':'吹き出し','heart':'ハート','fill':'塗りつぶし','text':'文字入力','erase_part':'パーツ','erase_pen':'修正ペン'}
         for label,b in getattr(self,'_menu_btns',[]):
             sel = labels.get(c.mode) and label.endswith(labels[c.mode]) and not (c.mode=='erase_part' and label=='全パーツ')
             b.setStyleSheet('text-align:left;border:none;background:#add8e6;color:#000' if sel else 'text-align:left;border:none')
+        # 選択中の図形アイコンだけ黒に描き直す（白い線画は水色ハイライトに埋もれる）。
+        sel_shape = labels.get(c.mode) if labels.get(c.mode) in getattr(self,'_shape_btns',{}) else None
+        if sel_shape != getattr(self,'_shape_icon_sel',''):
+            self._shape_icon_sel = sel_shape
+            for label,b in getattr(self,'_shape_btns',{}).items():
+                b.setIcon(self.shape_icon(label, QColor('#000000') if label==sel_shape else self.palette().color(QPalette.ColorRole.WindowText)))
         if c.mode == 'erase_pen':
             d=max(4,min(1024,round(c.pen_w*4*c.zoom))); pm=QPixmap(d+2,d+2); pm.fill(Qt.GlobalColor.transparent)
             pp=QPainter(pm); pp.setPen(QPen(QColor('#000000'),2)); pp.drawEllipse(1,1,d,d); pp.setPen(QPen(QColor('#ffffff'),1)); pp.drawEllipse(2,2,d-2,d-2); pp.end()

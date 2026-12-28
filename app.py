@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.81'
+VERSION = '0.1.82'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -856,7 +856,7 @@ class Main(QMainWindow):
         text, s0, a0 = c.pending_text
         if size is not None: s0 = size; c.text_size = size
         if angle is not None: a0 = angle; c.text_angle = angle
-        c.pending_text = (text, s0, a0); c.preview_text = (text, s0); c.preview_angle = a0; c.update()
+        c.pending_text = (text, s0, a0); c.preview_text = (text, s0); c.preview_angle = a0; c.start = c.text_pos; c.update()
     def pick_style(self):
         from PyQt6.QtGui import QIcon
         styles = [Qt.PenStyle.SolidLine, Qt.PenStyle.DashLine, Qt.PenStyle.DotLine, Qt.PenStyle.DashDotLine]

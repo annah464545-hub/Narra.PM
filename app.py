@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.79'
+VERSION = '0.1.80'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -126,7 +126,7 @@ class Canvas(QLabel):
         y = (p.y()-oy) * self.pix.height() / max(self.pm.height(),1)
         return QPoint(int(x), int(y))
     def mousePressEvent(self, e):
-        if getattr(self,'move_mode',False) and self.last_draw and self.pix:
+        if getattr(self,'move_mode',False) and self.mode not in ('fill','erase_part','erase_pen','crop') and self.last_draw and self.pix:
             self._move_from=self._to_img(e.position().toPoint()); return
         if self.pending_text and self.pix:
             self._text_drag = (self._to_img(e.position().toPoint()), QPoint(self.text_pos)); return
@@ -818,7 +818,7 @@ class Main(QMainWindow):
             self.pkg_angle.setEnabled(not is_fill); self.pkg_alpha.setEnabled(is_fill); self.pkg_wave.setEnabled(self.canvas.mode in ('polyline','curve'))
             if self.canvas.mode: self.pkg.show()  # 閉じるのは「閉じる」ボタンか×だけ
     def pkg_confirm(self):
-        self.canvas.last_draw=None; self.canvas.last_fill=None
+        self.canvas.last_draw=None; self.canvas.last_fill=None; self.canvas.move_mode=False
         self.statusBar().showMessage('確定しました')
     def pick_pkg_angle(self):
         c = self.canvas; ld = c.last_draw

@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.83'
+VERSION = '0.1.84'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -685,7 +685,7 @@ class Main(QMainWindow):
         dock.setStyleSheet('QDockWidget{font-size:16px}')
         title_w = QWidget(); tl = QHBoxLayout(title_w); tl.setContentsMargins(6,2,2,2)
         tl.addWidget(QLabel('操作パネル')); tl.addStretch(1)
-        float_btn = QPushButton(); float_btn.setIcon(toolbar_icon('detach', icon_color)); float_btn.setIconSize(QSize(22,22)); float_btn.setFixedSize(30,30)
+        float_btn = QPushButton(); float_btn.setIcon(toolbar_icon('detach', icon_color)); float_btn.setIconSize(QSize(18,18)); float_btn.setFixedSize(30,30)
         float_btn.clicked.connect(lambda: dock.setFloating(not dock.isFloating())); tl.addWidget(float_btn)
         dock.setTitleBarWidget(title_w)
         zoom_w = QWidget(); zl = QHBoxLayout(zoom_w); zl.setContentsMargins(4, 0, 4, 0); zl.setSpacing(2)

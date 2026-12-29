@@ -1,14 +1,14 @@
 """Narra.Photo&Movie (Narra.PM) - simple photo/movie viewer & light editor."""
 import bisect, math, os, re, shutil, subprocess, sys
 from pathlib import Path
-from PyQt6.QtCore import Qt, QRect, QPoint, QPointF, QSize, QUrl, QFile, QFileInfo, QTimer
+from PyQt6.QtCore import Qt, QEvent, QRect, QPoint, QPointF, QSize, QUrl, QFile, QFileInfo, QTimer
 from PyQt6.QtGui import QPixmap, QPainter, QPen, QColor, QFont, QIcon, QImage, QImageReader, QPalette, QTransform, QAction, QPolygon, QPainterPath
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QToolBar,
     QMessageBox, QInputDialog, QDockWidget, QTabWidget, QTreeWidget, QTreeWidgetItem, QColorDialog, QSlider, QWidget, QVBoxLayout, QBoxLayout, QHBoxLayout, QPushButton, QDialog, QSpinBox, QDialogButtonBox, QPlainTextEdit, QLabel as _QL)
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.84'
+VERSION = '0.1.85'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -89,7 +89,7 @@ class Canvas(QLabel):
         self.pen_color = QColor('#ff0000'); self.pen_w = 3; self.pen_style = Qt.PenStyle.SolidLine; self.zoom = 1.0
         self.pan = QPoint(0, 0); self._pan_from = None; self.shape_angle = 0; self.wave_width = 80; self.wave_pitch = 200;  # 幅=山頂から谷底までの全幅px、ピッチ=山から次の山までの距離px
         self.fill = False; self.fill_color = QColor(self.pen_color)  # 色は線・文字・塗りで兼用（透過率はfill_colorのalphaで保持）
-        self.text_size = None; self.text_angle = 0; self.preview_angle = None; self.preview_text = None; self.pending_text = None; self.mouse_img = None; self.text_pos = None; self._text_drag = None; self.last_draw = None; self.last_fill = None; self.crop_rect = None; self._crop_drag = None; self._crop_move = None; self.crop_aspect = None
+        self.text_size = None; self.text_angle = 0; self.preview_angle = None; self.preview_text = None; self.pending_text = None; self.mouse_img = None; self.text_pos = None; self._text_drag = None; self.last_draw = None; self.last_fill = None; self.move_mode = False; self._move_from = None; self.crop_rect = None; self._crop_drag = None; self._crop_move = None; self.crop_aspect = None
     def set_pix(self, pix):
         self.pix = pix; self.update_view()
     def can_pan(self):
@@ -116,8 +116,13 @@ class Canvas(QLabel):
         if not self.pm: return
         mx = max(0, (self.pm.width()-self.width())//2); my = max(0, (self.pm.height()-self.height())//2)
         self.pan = QPoint(max(-mx, min(mx, self.pan.x())), max(-my, min(my, self.pan.y())))
-    def eff_width(self):
-        return max(1, int(self.pen_w * max(1, min(self.pix.width(), self.pix.height()) // 1000))) if self.pix else self.pen_w
+    def eff_width(self, pen_w=None):
+        w = self.pen_w if pen_w is None else pen_w
+        return max(1, int(w * max(1, min(self.pix.width(), self.pix.height()) // 1000))) if self.pix else w
+    def stored_pen_w(self):
+        # 直前に描いたものの太さ（修正ペン用に太さを変えても描き直しで変わらない）
+        ld = self.last_draw
+        return ld[12] if ld and len(ld) > 12 else None
     def resizeEvent(self, e): super().resizeEvent(e); self.update_view()
     def _to_img(self, p):
         if not self.pix or not self.pm: return p
@@ -126,7 +131,9 @@ class Canvas(QLabel):
         y = (p.y()-oy) * self.pix.height() / max(self.pm.height(),1)
         return QPoint(int(x), int(y))
     def mousePressEvent(self, e):
-        if getattr(self,'move_mode',False) and self.mode not in ('fill','erase_part','erase_pen','crop') and self.last_draw and self.pix:
+        if getattr(self,'move_mode',False) and (self.pending_text or not self.last_draw or self.mode in ('fill','erase_part','erase_pen','crop')):
+            self.move_mode = False; self._move_from = None  # 対象が無い／別モードでは移動にしない
+        if getattr(self,'move_mode',False) and self.last_draw and self.pix:
             self._move_from=self._to_img(e.position().toPoint()); return
         if self.pending_text and self.pix:
             self._text_drag = (self._to_img(e.position().toPoint()), QPoint(self.text_pos)); return
@@ -144,7 +151,7 @@ class Canvas(QLabel):
         if self.mode == 'erase_part' and self.pix:
             self.erase_part(self._to_img(e.position().toPoint())); return
         if self.mode == 'erase_pen' and self.pix:
-            self.win.undo_stack.append((QPixmap(self.pix), self.win.dirty)); self._erasing=True; self._erase_last=self._to_img(e.position().toPoint()); self.erase_at(self._erase_last); return
+            self.win.undo_stack.append((QPixmap(self.pix), self.win.dirty, QPixmap(self.base_pix) if getattr(self,'base_pix',None) else None)); self._erasing=True; self._erase_last=self._to_img(e.position().toPoint()); self.erase_at(self._erase_last); return
         if self.mode == 'fill' and self.pix:
             self.flood_fill(self._to_img(e.position().toPoint())); return
         if self.mode and self.pix:
@@ -157,14 +164,17 @@ class Canvas(QLabel):
             r = self.crop_rect.intersected(self.pix.rect()); self.crop_rect = None; self.mode = None
             self.start = None; self.cur = None
             base=getattr(self,'base_pix',None)
-            if base and base.size()==self.pix.size(): self.base_pix=base.copy(r)
-            self.win.set_image_pix(self.pix.copy(r)); self.win.refresh_cursor()
+            cropped_base=base.copy(r) if base and base.size()==self.pix.size() else None
+            self.win.set_image_pix(self.pix.copy(r))  # 戻す用に切り取り前の元画像を積んでから差し替える
+            if cropped_base is not None: self.base_pix=cropped_base
+            self.win.refresh_cursor()
             self.win.statusBar().showMessage('切り取りました')
     def erase_at(self, pt):
         base=getattr(self,'base_pix',None)
         if not base or base.size()!=self.pix.size():
             self.win.statusBar().showMessage('この画像では消去できません（元画像がありません）'); return
         r=max(2,self.pen_w*2)
+        self.last_draw=None; self.last_fill=None; self.move_mode=False; self._move_from=None  # 消した部分を色・角度等で蘇らせない
         pix=QPixmap(self.pix); p=QPainter(pix)
         path=QPainterPath(); path.addEllipse(QPointF(pt),r,r); p.setClipPath(path)
         p.drawPixmap(0,0,base); p.end(); self.set_pix(pix); self.win.dirty=True
@@ -194,11 +204,11 @@ class Canvas(QLabel):
                 fc = QColor(self.fill_color); fc.setAlpha(255); self.fill_color = fc
                 self.last_draw = (base, a, b, mode, angle, color, style, True, QColor(fc)) + tuple(ld[9:])
                 pix = QPixmap(base); painter = QPainter(pix)
-                pen = QPen(color, self.eff_width(), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); painter.setPen(pen)
+                pen = QPen(color, self.eff_width(ld[12] if len(ld)>12 else None), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); painter.setPen(pen)
                 if angle:
                     ctr = QRect(a, b).normalized().center(); painter.translate(ctr.x(), ctr.y()); painter.rotate(angle); painter.translate(-ctr.x(), -ctr.y())
                 old_mode, old_fill = self.mode, self.fill
-                self.mode = mode; self.fill = True; self.draw_shape(painter, a, b, self.head_len())
+                self.mode = mode; self.fill = True; self.draw_shape(painter, a, b, self.head_len(ld[12] if len(ld)>12 else None))
                 self.mode, self.fill = old_mode, old_fill; painter.end()
                 self.win.set_image_pix(pix, keep_last=True)
                 self.win.statusBar().showMessage('図形の内側をしっかり塗りつぶしました')
@@ -425,7 +435,7 @@ class Canvas(QLabel):
             else:
                 self.draw_shape(p, self.start, end, self.head_len())
             p.end()
-            self.last_draw = (QPixmap(self.pix), QPoint(self.start), QPoint(end), self.mode, angle, QColor(self.pen_color), self.pen_style, self.fill, QColor(self.fill_color), free_pts, self.wave_width, self.wave_pitch)
+            self.last_draw = (QPixmap(self.pix), QPoint(self.start), QPoint(end), self.mode, angle, QColor(self.pen_color), self.pen_style, self.fill, QColor(self.fill_color), free_pts, self.wave_width, self.wave_pitch, self.pen_w)
             self.win.set_image_pix(pix, keep_last=True); self.win.pkg.show()
         elif self.mode == 'text':
             text, ok = QInputDialog.getText(self, 'テキスト', '文字を入力')
@@ -481,8 +491,8 @@ class Canvas(QLabel):
             self.preview_angle = None; self.preview_text = None; self.mouse_img = None
         self.update()
         return val, ok
-    def head_len(self):
-        return max(14, min(32, 12 + self.pen_w * 2))
+    def head_len(self, pen_w=None):
+        return max(14, min(32, 12 + (self.pen_w if pen_w is None else pen_w) * 2))
     @staticmethod
     def _fit_pts(r, unit):
         # 単位円上の頂点列を、ドラッグ範囲 r いっぱいに広げて返す
@@ -702,11 +712,11 @@ class Main(QMainWindow):
         self.pkg_alpha = QPushButton('透過率'); self.pkg_alpha.clicked.connect(self.pick_alpha)
         self.pkg_wave = QPushButton('幅・ピッチ'); self.pkg_wave.clicked.connect(self.pick_wave)
         for b in (self.pkg_style, self.pkg_width, self.pkg_color, self.pkg_angle, self.pkg_alpha, self.pkg_wave): pl.addWidget(b)
-        move_btn = QPushButton('移動'); move_btn.clicked.connect(lambda: setattr(self.canvas,'move_mode',True) or self.statusBar().showMessage('ドラッグで移動できます')); pl.addWidget(move_btn)
+        move_btn = QPushButton('移動'); move_btn.clicked.connect(self.pkg_move); pl.addWidget(move_btn)
         self.pkg_ok = QPushButton('OK'); self.pkg_ok.setStyleSheet('background:#1953E3;color:white;font-weight:bold;padding:8px;border-radius:6px')
         self.pkg_ok.clicked.connect(self.pkg_confirm); pl.addWidget(self.pkg_ok)
-        close_btn = QPushButton('閉じる'); close_btn.clicked.connect(lambda: self.pkg.hide()); pl.addWidget(close_btn)
-        self.pkg = pkg
+        close_btn = QPushButton('閉じる'); close_btn.clicked.connect(lambda: (setattr(self.canvas,'move_mode',False), setattr(self.canvas,'_move_from',None), self.pkg.hide())); pl.addWidget(close_btn)
+        self.pkg = pkg; pkg.installEventFilter(self)  # ×で閉じた時も移動モードを解除する
         self.setAcceptDrops(True)
         self.statusBar().showMessage('ファイルを開いてください（ドラッグ＆ドロップもできます）')
     def dragEnterEvent(self, e):
@@ -754,6 +764,7 @@ class Main(QMainWindow):
             c.setCursor(Qt.CursorShape.CrossCursor if c.mode else
                         Qt.CursorShape.OpenHandCursor if c.can_pan() else Qt.CursorShape.ArrowCursor)
     def start_crop(self):
+        self.canvas.move_mode = False; self.canvas._move_from = None
         if self.canvas.pending_text:
             self.set_mode('crop'); return
         if self.canvas.pix:
@@ -764,6 +775,8 @@ class Main(QMainWindow):
             self.canvas.start = self.canvas.crop_rect.topLeft(); self.canvas.cur = self.canvas.crop_rect.bottomRight()
             self.canvas.update(); self.statusBar().showMessage('辺をドラッグして絞り、内側をドラッグして移動、ダブルクリックで切り取り確定')
     def set_mode(self, m):
+        was_move = getattr(self.canvas, 'move_mode', False)
+        self.canvas.move_mode = False; self.canvas._move_from = None  # モード切替で移動を解除（文字の位置決めドラッグを効かせる）
         if self.canvas.pending_text:
             self.statusBar().showMessage('文字を確定するか、調整画面の「やめる」を押してください')
             if getattr(self, '_text_ctl', None): self._text_ctl.raise_(); self._text_ctl.activateWindow()
@@ -809,7 +822,7 @@ class Main(QMainWindow):
             ctl.show(); self._text_ctl = ctl
             self.statusBar().showMessage('ドラッグで移動し、大きさ・角度を調整して確定してください')
             return
-        self.canvas.mode = None if self.canvas.mode == m else m
+        self.canvas.mode = None if self.canvas.mode == m and not was_move else m  # 移動中に同じ道具を押したら、解除してそのまま新しく描ける
         self.refresh_cursor()
         names = {'line':'直線','polyline':'折れ線','curve':'曲線','arrow':'片矢印','darrow':'両矢印','freehand':'フリーハンド','ellipse':'円','triangle':'三角','rect':'四角','pentagon':'五角','star':'星','balloon':'吹き出し','heart':'ハート','fill':'塗りつぶし','crop':'切り取り','text':'文字','erase_part':'パーツ','erase_pen':'修正ペン'}
         self.statusBar().showMessage(f'モード: {names.get(self.canvas.mode, "なし")}')
@@ -817,8 +830,18 @@ class Main(QMainWindow):
             is_fill = self.canvas.mode == 'fill'
             self.pkg_angle.setEnabled(not is_fill); self.pkg_alpha.setEnabled(is_fill); self.pkg_wave.setEnabled(self.canvas.mode in ('polyline','curve'))
             if self.canvas.mode: self.pkg.show()  # 閉じるのは「閉じる」ボタンか×だけ
+    def pkg_move(self):
+        if self.canvas.last_draw and self.canvas.pix:
+            self.canvas.move_mode = True; self.statusBar().showMessage('ドラッグで移動できます')
+        else:
+            self.canvas.move_mode = False; self.canvas._move_from = None
+            self.statusBar().showMessage('移動できるものがありません（描いた直後に押してください）')
+    def eventFilter(self, obj, e):
+        if obj is getattr(self, 'pkg', None) and e.type() == QEvent.Type.Close:
+            self.canvas.move_mode = False; self.canvas._move_from = None
+        return super().eventFilter(obj, e)
     def pkg_confirm(self):
-        self.canvas.last_draw=None; self.canvas.last_fill=None; self.canvas.move_mode=False
+        self.canvas.last_draw=None; self.canvas.last_fill=None; self.canvas.move_mode=False; self.canvas._move_from=None
         self.statusBar().showMessage('確定しました')
     def pick_pkg_angle(self):
         c = self.canvas; ld = c.last_draw
@@ -829,7 +852,7 @@ class Main(QMainWindow):
             if not can: return
             base, a, b, mode, _old, color, style, was_fill, was_fc = ld[:9]
             pix = QPixmap(base); p = QPainter(pix)
-            pen = QPen(color, c.eff_width(), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
+            pen = QPen(color, c.eff_width(c.stored_pen_w()), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
             if angle:
                 ctr = a if mode in ('line','polyline','curve','arrow','darrow','freehand') else QRect(a, b).normalized().center(); p.translate(ctr.x(), ctr.y()); p.rotate(angle); p.translate(-ctr.x(), -ctr.y())
             if mode == 'freehand' and len(ld) > 9 and ld[9]:
@@ -838,7 +861,7 @@ class Main(QMainWindow):
                 old_mode, old_fill, old_fc = c.mode, c.fill, c.fill_color
                 old_wave = (c.wave_width, c.wave_pitch)
                 if len(ld) > 11: c.wave_width, c.wave_pitch = ld[10], ld[11]
-                c.mode = mode; c.fill = was_fill; c.fill_color = was_fc; c.draw_shape(p, a, b, c.head_len())
+                c.mode = mode; c.fill = was_fill; c.fill_color = was_fc; c.draw_shape(p, a, b, c.head_len(c.stored_pen_w()))
                 c.mode = old_mode; c.fill = old_fill; c.fill_color = old_fc; c.wave_width, c.wave_pitch = old_wave
             p.end()
             c.set_pix(pix); self.dirty = True
@@ -877,7 +900,7 @@ class Main(QMainWindow):
             return
         base, a, b, mode, angle, color, _old, was_fill, was_fill_color = c.last_draw[:9]
         pix = QPixmap(base); p = QPainter(pix)
-        pen = QPen(color, c.eff_width(), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
+        pen = QPen(color, c.eff_width(c.stored_pen_w()), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
         if angle:
             ctr = a if mode in ('line','polyline','curve','arrow','darrow','freehand') else QRect(a, b).normalized().center(); p.translate(ctr.x(), ctr.y()); p.rotate(angle); p.translate(-ctr.x(), -ctr.y())
         if mode == 'freehand' and len(c.last_draw) > 9 and c.last_draw[9]:
@@ -886,7 +909,7 @@ class Main(QMainWindow):
             old_mode, old_fill, old_fc = c.mode, c.fill, c.fill_color
             old_wave = (c.wave_width, c.wave_pitch)
             if len(c.last_draw) > 11: c.wave_width, c.wave_pitch = c.last_draw[10], c.last_draw[11]
-            c.mode = mode; c.fill = was_fill; c.fill_color = was_fill_color; c.draw_shape(p, a, b, c.head_len())
+            c.mode = mode; c.fill = was_fill; c.fill_color = was_fill_color; c.draw_shape(p, a, b, c.head_len(c.stored_pen_w()))
             c.mode = old_mode; c.fill = old_fill; c.fill_color = old_fc; c.wave_width, c.wave_pitch = old_wave
         p.end()
         c.last_draw = c.last_draw[:6] + (style,) + c.last_draw[7:]
@@ -911,7 +934,7 @@ class Main(QMainWindow):
             if c.last_draw and c.pix and c.last_draw[0].size() == c.pix.size():
                 base, a, b, mode, angle, color, style, was_fill, was_fill_color = c.last_draw[:9]
                 pix = QPixmap(base); p = QPainter(pix)
-                pen = QPen(color, c.eff_width(), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
+                pen = QPen(color, c.eff_width(v), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
                 if angle:
                     ctr = a if mode in ('line','polyline','curve','arrow','darrow','freehand') else QRect(a, b).normalized().center(); p.translate(ctr.x(), ctr.y()); p.rotate(angle); p.translate(-ctr.x(), -ctr.y())
                 if mode == 'freehand' and len(c.last_draw) > 9 and c.last_draw[9]:
@@ -920,9 +943,10 @@ class Main(QMainWindow):
                     old_mode, old_fill, old_fc = c.mode, c.fill, c.fill_color
                     old_wave = (c.wave_width, c.wave_pitch)
                     if len(c.last_draw) > 11: c.wave_width, c.wave_pitch = c.last_draw[10], c.last_draw[11]
-                    c.mode = mode; c.fill = was_fill; c.fill_color = was_fill_color; c.draw_shape(p, a, b, c.head_len())
+                    c.mode = mode; c.fill = was_fill; c.fill_color = was_fill_color; c.draw_shape(p, a, b, c.head_len(v))
                     c.mode = old_mode; c.fill = old_fill; c.fill_color = old_fc; c.wave_width, c.wave_pitch = old_wave
                 p.end()
+                c.last_draw = tuple(c.last_draw[:12]) + (v,)  # 太さ変更自体は直前に描いたものへ反映し、保存も更新する
                 c.set_pix(pix); self.dirty = True
         slider.valueChanged.connect(spin.setValue); spin.valueChanged.connect(slider.setValue); spin.valueChanged.connect(apply_w)
         accepted = dlg.exec() == QDialog.DialogCode.Accepted
@@ -965,11 +989,11 @@ class Main(QMainWindow):
                 return
             base, a, b, mode, angle, color, style, was_fill, was_fc = c.last_draw[:9]
             pix = QPixmap(base); p = QPainter(pix)
-            pen = QPen(color, c.eff_width(), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
+            pen = QPen(color, c.eff_width(c.stored_pen_w()), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
             if angle: p.translate(a.x(), a.y()); p.rotate(angle); p.translate(-a.x(), -a.y())
-            old_mode = c.mode; c.mode = mode; c.draw_shape(p, a, b, c.head_len()); c.mode = old_mode; p.end()
+            old_mode = c.mode; c.mode = mode; c.draw_shape(p, a, b, c.head_len(c.stored_pen_w())); c.mode = old_mode; p.end()
             c.set_pix(pix); c.update(); self.dirty = True
-            c.last_draw = tuple(c.last_draw[:10]) + (c.wave_width, c.wave_pitch)
+            c.last_draw = tuple(c.last_draw[:10]) + (c.wave_width, c.wave_pitch) + tuple(c.last_draw[12:])
         def apply_wave():
             c.wave_width = rows['width'][1].value(); c.wave_pitch = rows['pitch'][1].value(); redraw()
         for sl, sp in rows.values():
@@ -1002,11 +1026,11 @@ class Main(QMainWindow):
             base, a, b, mode, angle, color, style, _wf, _wfc = c.last_draw[:9]
             c.last_draw = (base, a, b, mode, angle, color, style, was_fill, QColor(fc)) + tuple(c.last_draw[9:])
             pix = QPixmap(base); p = QPainter(pix)
-            pen = QPen(color, c.eff_width(), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
+            pen = QPen(color, c.eff_width(c.stored_pen_w()), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
             if angle:
                 ctr = a if mode in ('line','polyline','curve','arrow','darrow','freehand') else QRect(a, b).normalized().center(); p.translate(ctr.x(), ctr.y()); p.rotate(angle); p.translate(-ctr.x(), -ctr.y())
             old_mode, old_fill, old_fc = c.mode, c.fill, c.fill_color
-            c.mode = mode; c.fill = was_fill; c.fill_color = QColor(fc); c.draw_shape(p, a, b, c.head_len())
+            c.mode = mode; c.fill = was_fill; c.fill_color = QColor(fc); c.draw_shape(p, a, b, c.head_len(c.stored_pen_w()))
             c.mode = old_mode; c.fill = old_fill; c.fill_color = old_fc; p.end()
             c.set_pix(pix)
         def apply_v(v):
@@ -1109,7 +1133,7 @@ class Main(QMainWindow):
                 except Exception:
                     pix = QPixmap()
             if pix.isNull(): QMessageBox.warning(self, 'エラー', '画像を開けませんでした'); return
-            self.canvas.pan = QPoint(0, 0); self.undo_stack = []; self.canvas.last_draw = None; self.canvas.last_fill = None
+            self.canvas.pan = QPoint(0, 0); self.undo_stack = []; self.canvas.last_draw = None; self.canvas.last_fill = None; self.canvas.move_mode = False; self.canvas._move_from = None
             self.canvas.mode = None; self.canvas.crop_rect = None; self.canvas.start = None; self.canvas.cur = None
             self.zoom_spin.blockSignals(True); self.zoom_spin.setValue(100); self.zoom_spin.blockSignals(False); self.refresh_cursor()
             self.canvas.set_pix(pix); self.canvas.base_pix = QPixmap(pix); self.fit_zoom()
@@ -1117,13 +1141,14 @@ class Main(QMainWindow):
         if self.files and 0 <= self.idx + d < len(self.files) and self.confirm_discard():
             self.idx += d; self.show_file(self.files[self.idx])
     def set_image_pix(self, pix, keep_last=False, keep_fill=False):
+        self.canvas.move_mode = False; self.canvas._move_from = None  # 読み込み後の描画・貼り付け・回転・切り取り・消去で移動を解除
         if not keep_last: self.canvas.last_draw = None
         if not keep_fill: self.canvas.last_fill = None  # 古い塗りを透過率で蘇らせない
         self.canvas.crop_rect = None; self.canvas._crop_drag = None; self.canvas._crop_move = None
         if self.canvas.mode == 'crop':
             self.canvas.mode = None; self.canvas.start = None; self.canvas.cur = None; self.refresh_cursor()
         if self.canvas.pix:
-            self.undo_stack.append((QPixmap(self.canvas.pix), self.dirty))
+            self.undo_stack.append((QPixmap(self.canvas.pix), self.dirty, QPixmap(self.canvas.base_pix) if getattr(self.canvas,'base_pix',None) else None))
             del self.undo_stack[:-20]  # 戻せるのは直近20回まで（メモリ対策）
         self.canvas.set_pix(pix); self.dirty = True
     def erase_all(self):
@@ -1157,12 +1182,14 @@ class Main(QMainWindow):
             self.idx = min(self.idx, len(self.files)-1); self.show_file(self.files[self.idx])
         else:
             self.current = None; self.video.hide(); self.seek.hide(); self.canvas.show()
-            self.canvas.set_pix(QPixmap()); self.canvas.base_pix=None; self.setWindowTitle(f'Narra.Photo&Movie v{VERSION}')
+            self.canvas.set_pix(QPixmap()); self.canvas.base_pix=None; self.canvas.move_mode=False; self.canvas._move_from=None; self.setWindowTitle(f'Narra.Photo&Movie v{VERSION}')
         self.statusBar().showMessage('ゴミ箱へ移しました')
     def undo(self):
         if self.undo_stack:
-            pix, was_dirty = self.undo_stack.pop()
+            pix, was_dirty, base_pix = self.undo_stack.pop()
             self.canvas.last_draw = None; self.canvas.last_fill = None
+            self.canvas.move_mode = False; self.canvas._move_from = None
+            self.canvas.base_pix = QPixmap(base_pix) if base_pix else None  # 元画像も一緒に復元（消去が効く状態に戻す）
             self.canvas.set_pix(pix); self.dirty = was_dirty
             self.statusBar().showMessage('編集を1つ戻しました')
         else:
@@ -1170,16 +1197,16 @@ class Main(QMainWindow):
     def rotate(self):
         if self.canvas.pix:
             base=getattr(self.canvas,'base_pix',None)
-            if base and base.size()==self.canvas.pix.size():
-                self.canvas.base_pix=base.transformed(QTransform().rotate(90), Qt.TransformationMode.SmoothTransformation)
-            self.set_image_pix(self.canvas.pix.transformed(QTransform().rotate(90), Qt.TransformationMode.SmoothTransformation))
+            rotated_base=base.transformed(QTransform().rotate(90), Qt.TransformationMode.SmoothTransformation) if base and base.size()==self.canvas.pix.size() else None
+            self.set_image_pix(self.canvas.pix.transformed(QTransform().rotate(90), Qt.TransformationMode.SmoothTransformation))  # 戻す用に回転前の元画像を積んでから差し替える
+            if rotated_base is not None: self.canvas.base_pix=rotated_base
     def save(self):
         if self.current and self.canvas.pix and self.current.suffix.lower() in RAW | {'.heic', '.heif', '.avif'}:
             QMessageBox.information(self, '保存', 'この形式は元のファイルへ上書き保存できません。「名前を付けて保存」でPNGかJPEGとして保存してください。元のファイルは変更されません。')
             self.save_as(); return
         if self.current and self.canvas.pix and self.current.suffix.lower() in IMG:
             if self.canvas.pix.save(str(self.current)):
-                self.dirty = False; self.undo_stack = [(px, True) for px, _ in self.undo_stack]; self.statusBar().showMessage('保存しました')
+                self.dirty = False; self.undo_stack = [(px, True, bp) for px, _, bp in self.undo_stack]; self.statusBar().showMessage('保存しました')
             else:
                 QMessageBox.warning(self, 'エラー',
                     'この形式では上書き保存できませんでした。「名前を付けて保存」でPNGかJPEGを選んでください。')
@@ -1189,7 +1216,7 @@ class Main(QMainWindow):
         if path:
             if not Path(path).suffix: path += '.png'
             if self.canvas.pix.save(path):
-                self.dirty = False; self.undo_stack = [(px, True) for px, _ in self.undo_stack]; self.statusBar().showMessage('保存しました')
+                self.dirty = False; self.undo_stack = [(px, True, bp) for px, _, bp in self.undo_stack]; self.statusBar().showMessage('保存しました')
             else:
                 QMessageBox.warning(self, 'エラー', '保存できませんでした')
     def toggle_play(self):
@@ -1247,7 +1274,7 @@ class Main(QMainWindow):
             if getattr(self, '_text_ctl', None): self._text_ctl.accept()
         self.player.stop(); self.canvas.show(); self.video.hide(); self.seek.hide()
         self.current = None; self.files = []; self.idx = -1; self.undo_stack = []
-        self.canvas.mode = None; self.canvas.crop_rect = None; self.canvas.start = None; self.canvas.cur = None; self.canvas.zoom = 1.0; self.canvas.pan = QPoint(0, 0); self.canvas.last_draw = None; self.canvas.last_fill = None
+        self.canvas.mode = None; self.canvas.crop_rect = None; self.canvas.start = None; self.canvas.cur = None; self.canvas.zoom = 1.0; self.canvas.pan = QPoint(0, 0); self.canvas.last_draw = None; self.canvas.last_fill = None; self.canvas.move_mode = False; self.canvas._move_from = None
         self.zoom_spin.blockSignals(True); self.zoom_spin.setValue(100); self.zoom_spin.blockSignals(False)
         self.canvas.set_pix(QPixmap.fromImage(img)); self.canvas.base_pix=QPixmap.fromImage(img); self.dirty = True; self.fit_zoom(); self.refresh_cursor()
         self.setWindowTitle(f'Narra.Photo&Movie v{VERSION} - 貼り付け画像')

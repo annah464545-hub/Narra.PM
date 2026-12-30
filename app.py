@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.99'
+VERSION = '0.1.100'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -877,10 +877,6 @@ class Main(QMainWindow):
         self.setAcceptDrops(True)
         for w in (self.canvas, self.video, self.seek, central): w.setAcceptDrops(True); w.installEventFilter(self)
         self.statusBar().showMessage('ファイルを開いてください（ドラッグ＆ドロップもできます）')
-    def eventFilter(self, obj, e):
-        if e.type() in (QEvent.Type.DragEnter, QEvent.Type.DragMove) and e.mimeData().hasUrls(): e.acceptProposedAction(); return True
-        if e.type() == QEvent.Type.Drop: self.dropEvent(e); return True
-        return super().eventFilter(obj, e)
     def dragEnterEvent(self, e):
         if e.mimeData().hasUrls(): e.acceptProposedAction()
     def dropEvent(self, e):
@@ -1003,6 +999,8 @@ class Main(QMainWindow):
             self.canvas.move_mode = False; self.canvas._move_from = None
             self.statusBar().showMessage('移動できるものがありません（描いた直後に押してください）')
     def eventFilter(self, obj, e):
+        if e.type() in (QEvent.Type.DragEnter, QEvent.Type.DragMove) and hasattr(e,'mimeData') and e.mimeData().hasUrls(): e.acceptProposedAction(); return True
+        if e.type() == QEvent.Type.Drop: self.dropEvent(e); return True
         if obj is getattr(self, 'pkg', None) and e.type() == QEvent.Type.Close:
             self.canvas.move_mode = False; self.canvas._move_from = None
         return super().eventFilter(obj, e)

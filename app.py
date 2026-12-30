@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.103'
+VERSION = '0.1.104'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -1396,6 +1396,12 @@ class Main(QMainWindow):
     def _fmt(self, ms): return f'{ms//60000}:{(ms//1000)%60:02d}'
     def _cut_check(self):
         pos = self.player.position()
+        if getattr(self.seek,'detail',None) and getattr(self,'_detail_check',None):
+            old=self._detail_check
+            for i,(a,b,u) in enumerate(self.cut_segs):
+                if int(b*1000)==old: self.cut_segs[i]=(a,pos/1000,u)
+                if int(a*1000)==old: self.cut_segs[i]=(pos/1000,b,u)
+            self._detail_check=pos; self.seek.detail=(max(0,pos-5000),pos+5000); self._cut_refresh(); return
         prev = int(self.cut_segs[-1][1]*1000) if self.cut_segs else 0
         if pos>prev: self.cut_segs.append((prev/1000,pos/1000,True))
         self.cut_start=pos; self.cut_end=None; self._cut_refresh()
@@ -1407,6 +1413,7 @@ class Main(QMainWindow):
             a,b,u=self.cut_segs[-1]
             if pos/1000>a: self.cut_segs[-1]=(a,pos/1000,u); self.cut_start=pos; self._cut_refresh()
     def _detail(self,c):
+        self._detail_check = c
         self.seek.detail = None if self.seek.detail else (max(0,c-5000), c+5000); self.seek.update()
     def _cut_mark(self, start):
         if start: self.cut_start = self.player.position()

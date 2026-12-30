@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.105'
+VERSION = '0.1.106'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -184,14 +184,16 @@ class SeekBar(QWidget):
     def mousePressEvent(self,e):
         for c in self.checks:
             if abs(e.position().x()-self._x(c))<6: self.checkpointClicked.emit(c); return
-        v=self._v(e.position().x())
-        if not self.detail:
-            for i,(a,b,u) in enumerate(self.segs):
-                if a*1000<=v<=b*1000: self.segmentClicked.emit(i); return
+        self._press_x=e.position().x()
         self.down=True; self.val=max(self._range()[0],min(self._range()[1],self._v(e.position().x()))); self.sliderMoved.emit(self.val); self.update()
     def mouseMoveEvent(self,e):
         if self.down: self.val=max(self._range()[0],min(self._range()[1],self._v(e.position().x()))); self.sliderMoved.emit(self.val); self.update()
-    def mouseReleaseEvent(self,e): self.down=False
+    def mouseReleaseEvent(self,e):
+        if self.down and abs(e.position().x()-getattr(self,'_press_x',0))<4 and not self.detail:
+            v=self._v(e.position().x())
+            for i,(a,b,u) in enumerate(self.segs):
+                if a*1000<=v<=b*1000: self.segmentClicked.emit(i); break
+        self.down=False
 
 class Canvas(QLabel):
     def __init__(self, win):
@@ -819,7 +821,10 @@ class Main(QMainWindow):
         self.cut_label = QLabel('開始 - / 終了 -')
         for t, fn in [('チェック', self._cut_check), ('使用', lambda: self._cut_add(True)), ('不要', lambda: self._cut_add(False)), ('◀1フレーム', lambda: self._frame(-1)), ('1フレーム▶', lambda: self._frame(1)), ('最後を取り消し', self._cut_undo), ('カットして保存', self._cut_save)]:
             b = QPushButton(t); b.clicked.connect(fn); row.addWidget(b)
-        cp.addLayout(row); cp.addWidget(self.cut_label); self.cut_panel.hide(); lay.addWidget(self.cut_panel)
+        cp.addLayout(row)
+        vrow=QHBoxLayout(); vrow.addWidget(QLabel('音量')); vol=QSlider(Qt.Orientation.Horizontal); vol.setRange(0,100); vol.setValue(50); self.audio.setVolume(0.5)
+        vol.valueChanged.connect(lambda v: self.audio.setVolume(v/100)); vrow.addWidget(vol); cp.addLayout(vrow)
+        cp.addWidget(self.cut_label); self.cut_panel.hide(); lay.addWidget(self.cut_panel)
         self.setCentralWidget(central)
         tb = QToolBar(); self.addToolBar(tb); tb.setMovable(False); tb.setIconSize(QSize(30,30)); tb.setStyleSheet('QToolButton{padding:6px 8px}')
         icon_color = self.palette().color(QPalette.ColorRole.WindowText)

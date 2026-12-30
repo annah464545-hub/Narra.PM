@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.88'
+VERSION = '0.1.89'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -80,6 +80,88 @@ def _blend_runs(buf, bpl, runs, fill):
             buf[o + ch:end:4] = bytes(buf[o + ch:end:4]).translate(luts[ch])
         buf[o + 3:end:4] = b'\xff' * n
 
+def _expand_border(data, bpl, w, h, seen, comp, bbox, target=None):
+    # 「枠線ごと塗りつぶし」用: 塗れた内側に接する色（＝枠線の色）を特定し、
+    # その色の範囲だけを上下左右へ広げる。固定ピクセル数で広げると、太い枠は
+    # 上下が残り、細い枠では周囲まで塗ってしまうため、色で止める。
+    # data は BGRA のバイト列、seen は塗る範囲のマスク（bytearray、更新する）。
+    # 戻り値は広がった後の bbox。枠線らしい色が無ければ bbox はそのまま。
+    bx0, by0, bx1, by1 = bbox
+    def color_at(x, y):
+        o = y * bpl + x * 4
+        return (data[o], data[o + 1], data[o + 2])
+    def close(c1, c2, tol):
+        return all(abs(a - b) <= tol for a, b in zip(c1, c2))
+    # 外側の色: 塗れた範囲の少し外側の矩形のふちで一番多い色
+    margin = 24
+    ex0, ey0 = max(0, bx0 - margin), max(0, by0 - margin)
+    ex1, ey1 = min(w - 1, bx1 + margin), min(h - 1, by1 + margin)
+    outside_counts = {}
+    ring = ([(x, ey0) for x in range(ex0, ex1 + 1, 4)] + [(x, ey1) for x in range(ex0, ex1 + 1, 4)]
+            + [(ex0, y) for y in range(ey0, ey1 + 1, 4)] + [(ex1, y) for y in range(ey0, ey1 + 1, 4)])
+    for x, y in ring:
+        if not seen[y * w + x]:
+            c = color_at(x, y); outside_counts[c] = outside_counts.get(c, 0) + 1
+    outside = max(outside_counts, key=outside_counts.get) if outside_counts else None
+    # 内側に接する画素の色を数える（左右の隣と、最上段・最下段の上下の隣）
+    rows = {}
+    for y, x0, x1 in comp:
+        rows.setdefault(y, []).append((x0, x1))
+    frontier = []
+    for y, spans in rows.items():
+        for x0, x1 in spans:
+            if x0 > 0 and not seen[y * w + x0 - 1]: frontier.append((x0 - 1, y))
+            if x1 < w - 1 and not seen[y * w + x1 + 1]: frontier.append((x1 + 1, y))
+    for y in (by0, by1):
+        yy = y - 1 if y == by0 else y + 1
+        if 0 <= yy < h:
+            for x0, x1 in rows.get(y, []):
+                frontier += [(x, yy) for x in range(x0, x1 + 1) if not seen[yy * w + x]]
+    # 枠線の色は、内側から1〜3px外側の画素で一番多い、外側の色とも内側の色とも
+    # 違う色とする（境目のぼやけた画素だけを見ると枠線そのものの色を外すため）
+    samples = list(frontier)
+    for y, spans in rows.items():
+        for x0, x1 in spans:
+            samples += [(x0 - d, y) for d in (2, 3) if x0 - d >= 0 and not seen[y * w + x0 - d]]
+            samples += [(x1 + d, y) for d in (2, 3) if x1 + d < w and not seen[y * w + x1 + d]]
+    counts = {}
+    for x, y in samples:
+        c = color_at(x, y); counts[c] = counts.get(c, 0) + 1
+    border = None
+    for c, _n in sorted(counts.items(), key=lambda kv: -kv[1]):
+        if (outside is None or not close(c, outside, 16)) and (target is None or not close(c, target, 30)):
+            border = c; break
+    if border is None:
+        return bbox
+    def dist2(c1, c2):
+        return sum((a - b) ** 2 for a, b in zip(c1, c2))
+    def is_border(x, y):
+        c = color_at(x, y)
+        if target is not None and close(c, target, 30):
+            return False
+        if outside is not None and close(c, outside, 16):
+            return False
+        # 枠線の色に近いか、境目のぼやけ（枠線と内側・外側の混ざり）で
+        # 外側の色より枠線の色に近い画素までを枠線とする
+        return close(c, border, 96) or outside is None or dist2(c, border) <= dist2(c, outside)
+    # 枠線らしい画素だけをたどって広げる（距離の上限付きで、同じ色の
+    # 隣の物へ際限なく漏れないようにする）
+    # 近い順に広げる（深さ優先だと遠回りの経路で距離の上限に当たってしまう）
+    queue = []
+    for x, y in frontier:
+        if not seen[y * w + x] and is_border(x, y):
+            seen[y * w + x] = 1; queue.append((x, y, 0))
+    head = 0
+    while head < len(queue):
+        x, y, dist = queue[head]; head += 1
+        bx0 = min(bx0, x); bx1 = max(bx1, x); by0 = min(by0, y); by1 = max(by1, y)
+        if dist >= 64:
+            continue
+        for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+            if 0 <= nx < w and 0 <= ny < h and not seen[ny * w + nx] and is_border(nx, ny):
+                seen[ny * w + nx] = 1; queue.append((nx, ny, dist + 1))
+    return (bx0, by0, bx1, by1)
+
 class Canvas(QLabel):
     def __init__(self, win):
         super().__init__(); self.win = win
@@ -123,6 +205,51 @@ class Canvas(QLabel):
         # 直前に描いたものの太さ（修正ペン用に太さを変えても描き直しで変わらない）
         ld = self.last_draw
         return ld[12] if ld and len(ld) > 12 else None
+    def render_draw(self, base, a, b, mode, angle, color, style, fill, fc,
+                    pen_w=None, fill_all=False, free_pts=None, wave=None):
+        # 直前に描いたものを土台の上に描き直す共通処理（色・角度・太さ・線種・
+        # 移動・透過率のどれで描き直しても同じ結果になるようにする）。
+        # 「枠線ごと塗りつぶし」の図形は、枠線も塗りと同じ色・同じ透過率にする。
+        # 塗りと枠線を半透明のまま重ね描きすると重なった帯だけ濃くなるため、
+        # 一旦不透明で別に描いてから、全体を一度だけ重ねる。
+        shapes = ('ellipse','rect','triangle','pentagon','star','balloon','heart')
+        if fill_all and mode in shapes:
+            overlay = QPixmap(base.size()); overlay.fill(Qt.GlobalColor.transparent)
+            solid = QColor(fc); solid.setAlpha(255)
+            p = QPainter(overlay)
+            pen = QPen(solid, self.eff_width(pen_w), Qt.PenStyle.SolidLine)
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap); pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+            p.setPen(pen)
+            if angle:
+                ctr = QRect(a, b).normalized().center()
+                p.translate(ctr.x(), ctr.y()); p.rotate(angle); p.translate(-ctr.x(), -ctr.y())
+            old_mode, old_fill, old_fc = self.mode, self.fill, self.fill_color
+            self.mode = mode; self.fill = True; self.fill_color = solid
+            self.draw_shape(p, a, b, self.head_len(pen_w))
+            self.mode, self.fill, self.fill_color = old_mode, old_fill, old_fc
+            p.end()
+            pix = QPixmap(base); p = QPainter(pix)
+            p.setOpacity(fc.alpha() / 255); p.drawPixmap(0, 0, overlay); p.end()
+            return pix
+        pix = QPixmap(base); p = QPainter(pix)
+        pen = QPen(color, self.eff_width(pen_w), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        p.setPen(pen)
+        if angle:
+            ctr = a if mode in ('line','polyline','curve','arrow','darrow','freehand') \
+                else QRect(a, b).normalized().center()
+            p.translate(ctr.x(), ctr.y()); p.rotate(angle); p.translate(-ctr.x(), -ctr.y())
+        if mode == 'freehand' and free_pts:
+            p.drawPolyline(QPolygon(free_pts))
+        else:
+            old_mode, old_fill, old_fc = self.mode, self.fill, self.fill_color
+            old_wave = (self.wave_width, self.wave_pitch)
+            if wave: self.wave_width, self.wave_pitch = wave
+            self.mode = mode; self.fill = fill; self.fill_color = fc
+            self.draw_shape(p, a, b, self.head_len(pen_w))
+            self.mode, self.fill, self.fill_color = old_mode, old_fill, old_fc
+            self.wave_width, self.wave_pitch = old_wave
+        p.end()
+        return pix
     def resizeEvent(self, e): super().resizeEvent(e); self.update_view()
     def _to_img(self, p):
         if not self.pix or not self.pm: return p
@@ -131,7 +258,7 @@ class Canvas(QLabel):
         y = (p.y()-oy) * self.pix.height() / max(self.pm.height(),1)
         return QPoint(int(x), int(y))
     def mousePressEvent(self, e):
-        if getattr(self,'move_mode',False) and (self.pending_text or not self.last_draw or self.mode in ('fill','erase_part','erase_pen','crop')):
+        if getattr(self,'move_mode',False) and (self.pending_text or not self.last_draw or self.mode in ('fill','fill_all','erase_part','erase_pen','crop')):
             self.move_mode = False; self._move_from = None  # 対象が無い／別モードでは移動にしない
         if getattr(self,'move_mode',False) and self.last_draw and self.pix:
             self._move_from=self._to_img(e.position().toPoint()); return
@@ -201,17 +328,19 @@ class Canvas(QLabel):
         if ld and ld[3] in ('ellipse','rect','triangle','pentagon','star','balloon','heart'):
             base, a, b, mode, angle, color, style = ld[:7]
             if QRect(a, b).normalized().contains(pt):
+                # 「枠線内」は枠線を残し、「枠線ごと」は枠線も塗りと同じ色・
+                # 同じ透過率にする。どちらを選んだかは直前に描いたものに残し、
+                # その後の色・角度・太さ・移動・透過率の描き直しでも保つ。
                 fc = QColor(self.fill_color); fc.setAlpha(255); self.fill_color = fc
-                self.last_draw = (base, a, b, mode, angle, color, style, True, QColor(fc)) + tuple(ld[9:])
-                pix = QPixmap(base); painter = QPainter(pix)
-                pen = QPen(color, self.eff_width(ld[12] if len(ld)>12 else None), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); painter.setPen(pen)
-                if angle:
-                    ctr = QRect(a, b).normalized().center(); painter.translate(ctr.x(), ctr.y()); painter.rotate(angle); painter.translate(-ctr.x(), -ctr.y())
-                old_mode, old_fill = self.mode, self.fill
-                self.mode = mode; self.fill = True; self.draw_shape(painter, a, b, self.head_len(ld[12] if len(ld)>12 else None))
-                self.mode, self.fill = old_mode, old_fill; painter.end()
+                self.last_draw = (base, a, b, mode, angle, color, style, True, QColor(fc)) \
+                    + tuple(ld[9:13]) + (bool(with_border),)
+                pix = self.render_draw(base, a, b, mode, angle, color, style, True, fc,
+                                       pen_w=ld[12] if len(ld) > 12 else None,
+                                       fill_all=with_border)
                 self.win.set_image_pix(pix, keep_last=True)
-                self.win.statusBar().showMessage('図形の内側をしっかり塗りつぶしました')
+                self.win.statusBar().showMessage(
+                    '図形を枠線ごとしっかり塗りつぶしました。透けさせたい時は「透過率」で調整できます'
+                    if with_border else '図形の内側をしっかり塗りつぶしました')
                 return
         base_pix = QPixmap(self.pix)
         img = self.pix.toImage().convertToFormat(QImage.Format.Format_ARGB32)
@@ -305,7 +434,12 @@ class Canvas(QLabel):
         seen = bytearray(w * h)
         for y, x0, x1 in comp:
             seen[y * w + x0:y * w + x1 + 1] = b'\x01' * (x1 - x0 + 1)
-        for _dil_i in range(10 if with_border else 1):
+        if with_border and bx0 > 0 and by0 > 0 and bx1 < w - 1 and by1 < h - 1:
+            # 枠線の色の範囲まで広げる（上下左右とも。固定ピクセル数では
+            # 太い枠の上下が残り、細い枠では周囲まで塗ってしまう）
+            bx0, by0, bx1, by1 = _expand_border(data, bpl, w, h, seen, comp,
+                                                (bx0, by0, bx1, by1), (tb, tg, tr))
+        for _dil_i in range(1):
             dil = bytearray(seen)
             row_mask = (1 << (8 * w)) - 1  # 右端からあふれた分を捨てる
             y_lo, y_hi = max(0, by0 - 1), min(h - 1, by1 + 1)
@@ -856,19 +990,11 @@ class Main(QMainWindow):
         def redraw(angle):
             if not can: return
             base, a, b, mode, _old, color, style, was_fill, was_fc = ld[:9]
-            pix = QPixmap(base); p = QPainter(pix)
-            pen = QPen(color, c.eff_width(c.stored_pen_w()), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
-            if angle:
-                ctr = a if mode in ('line','polyline','curve','arrow','darrow','freehand') else QRect(a, b).normalized().center(); p.translate(ctr.x(), ctr.y()); p.rotate(angle); p.translate(-ctr.x(), -ctr.y())
-            if mode == 'freehand' and len(ld) > 9 and ld[9]:
-                p.drawPolyline(QPolygon(ld[9]))
-            else:
-                old_mode, old_fill, old_fc = c.mode, c.fill, c.fill_color
-                old_wave = (c.wave_width, c.wave_pitch)
-                if len(ld) > 11: c.wave_width, c.wave_pitch = ld[10], ld[11]
-                c.mode = mode; c.fill = was_fill; c.fill_color = was_fc; c.draw_shape(p, a, b, c.head_len(c.stored_pen_w()))
-                c.mode = old_mode; c.fill = old_fill; c.fill_color = old_fc; c.wave_width, c.wave_pitch = old_wave
-            p.end()
+            pix = c.render_draw(base, a, b, mode, angle, color, style, was_fill, was_fc,
+                                pen_w=c.stored_pen_w(),
+                                fill_all=len(ld) > 13 and ld[13],
+                                free_pts=ld[9] if len(ld) > 9 else None,
+                                wave=(ld[10], ld[11]) if len(ld) > 11 else None)
             c.set_pix(pix); self.dirty = True
         val, ok = c.ask_angle('角度', ld[4] if can else c.shape_angle, on_change=redraw)
         if ok:
@@ -904,19 +1030,11 @@ class Main(QMainWindow):
         if not (c.last_draw and c.pix and c.last_draw[0].size() == c.pix.size()):
             return
         base, a, b, mode, angle, color, _old, was_fill, was_fill_color = c.last_draw[:9]
-        pix = QPixmap(base); p = QPainter(pix)
-        pen = QPen(color, c.eff_width(c.stored_pen_w()), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
-        if angle:
-            ctr = a if mode in ('line','polyline','curve','arrow','darrow','freehand') else QRect(a, b).normalized().center(); p.translate(ctr.x(), ctr.y()); p.rotate(angle); p.translate(-ctr.x(), -ctr.y())
-        if mode == 'freehand' and len(c.last_draw) > 9 and c.last_draw[9]:
-            p.drawPolyline(QPolygon(c.last_draw[9]))
-        else:
-            old_mode, old_fill, old_fc = c.mode, c.fill, c.fill_color
-            old_wave = (c.wave_width, c.wave_pitch)
-            if len(c.last_draw) > 11: c.wave_width, c.wave_pitch = c.last_draw[10], c.last_draw[11]
-            c.mode = mode; c.fill = was_fill; c.fill_color = was_fill_color; c.draw_shape(p, a, b, c.head_len(c.stored_pen_w()))
-            c.mode = old_mode; c.fill = old_fill; c.fill_color = old_fc; c.wave_width, c.wave_pitch = old_wave
-        p.end()
+        pix = c.render_draw(base, a, b, mode, angle, color, style, was_fill, was_fill_color,
+                            pen_w=c.stored_pen_w(),
+                            fill_all=len(c.last_draw) > 13 and c.last_draw[13],
+                            free_pts=c.last_draw[9] if len(c.last_draw) > 9 else None,
+                            wave=(c.last_draw[10], c.last_draw[11]) if len(c.last_draw) > 11 else None)
         c.last_draw = c.last_draw[:6] + (style,) + c.last_draw[7:]
         c.set_pix(pix); self.dirty = True
     def pick_width(self):
@@ -938,20 +1056,12 @@ class Main(QMainWindow):
             c = self.canvas
             if c.last_draw and c.pix and c.last_draw[0].size() == c.pix.size():
                 base, a, b, mode, angle, color, style, was_fill, was_fill_color = c.last_draw[:9]
-                pix = QPixmap(base); p = QPainter(pix)
-                pen = QPen(color, c.eff_width(v), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
-                if angle:
-                    ctr = a if mode in ('line','polyline','curve','arrow','darrow','freehand') else QRect(a, b).normalized().center(); p.translate(ctr.x(), ctr.y()); p.rotate(angle); p.translate(-ctr.x(), -ctr.y())
-                if mode == 'freehand' and len(c.last_draw) > 9 and c.last_draw[9]:
-                    p.drawPolyline(QPolygon(c.last_draw[9]))
-                else:
-                    old_mode, old_fill, old_fc = c.mode, c.fill, c.fill_color
-                    old_wave = (c.wave_width, c.wave_pitch)
-                    if len(c.last_draw) > 11: c.wave_width, c.wave_pitch = c.last_draw[10], c.last_draw[11]
-                    c.mode = mode; c.fill = was_fill; c.fill_color = was_fill_color; c.draw_shape(p, a, b, c.head_len(v))
-                    c.mode = old_mode; c.fill = old_fill; c.fill_color = old_fc; c.wave_width, c.wave_pitch = old_wave
-                p.end()
-                c.last_draw = tuple(c.last_draw[:12]) + (v,)  # 太さ変更自体は直前に描いたものへ反映し、保存も更新する
+                pix = c.render_draw(base, a, b, mode, angle, color, style, was_fill, was_fill_color,
+                                    pen_w=v,
+                                    fill_all=len(c.last_draw) > 13 and c.last_draw[13],
+                                    free_pts=c.last_draw[9] if len(c.last_draw) > 9 else None,
+                                    wave=(c.last_draw[10], c.last_draw[11]) if len(c.last_draw) > 11 else None)
+                c.last_draw = tuple(c.last_draw[:12]) + (v,) + tuple(c.last_draw[13:])  # 太さ変更自体は直前に描いたものへ反映し、保存も更新する
                 c.set_pix(pix); self.dirty = True
         slider.valueChanged.connect(spin.setValue); spin.valueChanged.connect(slider.setValue); spin.valueChanged.connect(apply_w)
         accepted = dlg.exec() == QDialog.DialogCode.Accepted
@@ -1029,14 +1139,10 @@ class Main(QMainWindow):
             if not (c.last_draw and c.pix and c.last_draw[0].size() == c.pix.size() and c.last_draw[3] in ('ellipse','rect','star','balloon','triangle','pentagon','heart')):
                 return
             base, a, b, mode, angle, color, style, _wf, _wfc = c.last_draw[:9]
+            fill_all = len(c.last_draw) > 13 and c.last_draw[13]
             c.last_draw = (base, a, b, mode, angle, color, style, was_fill, QColor(fc)) + tuple(c.last_draw[9:])
-            pix = QPixmap(base); p = QPainter(pix)
-            pen = QPen(color, c.eff_width(c.stored_pen_w()), style); pen.setCapStyle(Qt.PenCapStyle.RoundCap); p.setPen(pen)
-            if angle:
-                ctr = a if mode in ('line','polyline','curve','arrow','darrow','freehand') else QRect(a, b).normalized().center(); p.translate(ctr.x(), ctr.y()); p.rotate(angle); p.translate(-ctr.x(), -ctr.y())
-            old_mode, old_fill, old_fc = c.mode, c.fill, c.fill_color
-            c.mode = mode; c.fill = was_fill; c.fill_color = QColor(fc); c.draw_shape(p, a, b, c.head_len(c.stored_pen_w()))
-            c.mode = old_mode; c.fill = old_fill; c.fill_color = old_fc; p.end()
+            pix = c.render_draw(base, a, b, mode, angle, color, style, was_fill, QColor(fc),
+                                pen_w=c.stored_pen_w(), fill_all=fill_all)
             c.set_pix(pix)
         def apply_v(v):
             c = self.canvas

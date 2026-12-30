@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.102'
+VERSION = '0.1.103'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -163,7 +163,7 @@ def _expand_border(data, bpl, w, h, seen, comp, bbox, target=None):
     return (bx0, by0, bx1, by1)
 
 class SeekBar(QWidget):
-    sliderMoved = pyqtSignal(int); checkpointClicked = pyqtSignal(int)
+    sliderMoved = pyqtSignal(int); checkpointClicked = pyqtSignal(int); segmentClicked = pyqtSignal(int)
     def __init__(self):
         super().__init__(); self.setMinimumHeight(28); self.lo=0; self.hi=0; self.val=0; self.down=False; self.segs=[]; self.checks=[]; self.detail=None
     def setRange(self,a,b): self.lo,self.hi=a,b; self.update()
@@ -184,6 +184,9 @@ class SeekBar(QWidget):
     def mousePressEvent(self,e):
         for c in self.checks:
             if abs(e.position().x()-self._x(c))<6: self.checkpointClicked.emit(c); return
+        v=self._v(e.position().x())
+        for i,(a,b,u) in enumerate(self.segs):
+            if a*1000<=v<=b*1000: self.segmentClicked.emit(i); return
         self.down=True; self.val=max(self._range()[0],min(self._range()[1],self._v(e.position().x()))); self.sliderMoved.emit(self.val); self.update()
     def mouseMoveEvent(self,e):
         if self.down: self.val=max(self._range()[0],min(self._range()[1],self._v(e.position().x()))); self.sliderMoved.emit(self.val); self.update()
@@ -807,7 +810,7 @@ class Main(QMainWindow):
         self.seek = SeekBar(); self.seek.hide()
         self.player.positionChanged.connect(lambda p: None if self.seek.isSliderDown() else self.seek.setValue(p))
         self.player.durationChanged.connect(lambda d: self.seek.setRange(0, d))
-        self.seek.sliderMoved.connect(self.player.setPosition); self.seek.checkpointClicked.connect(lambda c: self._detail(c))
+        self.seek.sliderMoved.connect(self.player.setPosition); self.seek.checkpointClicked.connect(lambda c: self._detail(c)); self.seek.segmentClicked.connect(self._toggle_seg)
         central = QWidget(); lay = QVBoxLayout(central)
         lay.addWidget(self.canvas, 1); lay.addWidget(self.video, 1); lay.addWidget(self.seek)
         self.cut_panel = QWidget(); cp = QVBoxLayout(self.cut_panel)
@@ -1392,11 +1395,17 @@ class Main(QMainWindow):
         else: self.player.play()
     def _fmt(self, ms): return f'{ms//60000}:{(ms//1000)%60:02d}'
     def _cut_check(self):
-        self.cut_end = self.player.position()
-        if self.cut_start is None: self.cut_start = 0
-        self.seek.checks = [int(b*1000) for a,b,u in self.cut_segs]+[self.cut_end]; self.seek.update(); self._cut_refresh()
+        pos = self.player.position()
+        prev = int(self.cut_segs[-1][1]*1000) if self.cut_segs else 0
+        if pos>prev: self.cut_segs.append((prev/1000,pos/1000,True))
+        self.cut_start=pos; self.cut_end=None; self._cut_refresh()
+    def _toggle_seg(self,i):
+        a,b,u=self.cut_segs[i]; self.cut_segs[i]=(a,b,not u); self._cut_refresh()
     def _frame(self,d):
-        self.player.pause(); self.player.setPosition(max(0,self.player.position()+d*33))
+        self.player.pause(); pos=max(0,self.player.position()+d*33); self.player.setPosition(pos)
+        if self.cut_segs:
+            a,b,u=self.cut_segs[-1]
+            if pos/1000>a: self.cut_segs[-1]=(a,pos/1000,u); self.cut_start=pos; self._cut_refresh()
     def _detail(self,c):
         self.seek.detail = None if self.seek.detail else (max(0,c-5000), c+5000); self.seek.update()
     def _cut_mark(self, start):

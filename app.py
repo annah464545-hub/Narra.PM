@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.86'
+VERSION = '0.1.87'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -417,11 +417,6 @@ class Canvas(QLabel):
             self._crop_drag = None; self._crop_move = None; self.setCursor(Qt.CursorShape.CrossCursor); return
         elif self.mode in ('line','polyline','curve','arrow','darrow','freehand','ellipse','triangle','rect','pentagon','star','balloon','heart'):
             angle = 0
-            if self.mode in ('ellipse','triangle','rect','pentagon','star','balloon','heart'):
-                self.cur = end; angle, ok = self.ask_angle('図形の角度', self.shape_angle)
-                if not ok:  # キャンセルしたら描かない
-                    self.start = None; self.cur = None; self.update(); return
-                self.shape_angle = angle
             pix = QPixmap(self.pix); p = QPainter(pix)
             pen = QPen(self.pen_color, self.eff_width(), self.pen_style); pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             p.setPen(pen)
@@ -716,7 +711,7 @@ class Main(QMainWindow):
         self.pkg_alpha = QPushButton('透過率'); self.pkg_alpha.clicked.connect(self.pick_alpha)
         self.pkg_wave = QPushButton('幅・ピッチ'); self.pkg_wave.clicked.connect(self.pick_wave)
         for b in (self.pkg_style, self.pkg_width, self.pkg_color, self.pkg_angle, self.pkg_alpha, self.pkg_wave): pl.addWidget(b)
-        move_btn = QPushButton('移動'); move_btn.clicked.connect(self.pkg_move); pl.addWidget(move_btn)
+        move_btn = self.pkg_move_btn = QPushButton('移動'); move_btn.clicked.connect(self.pkg_move); pl.addWidget(move_btn)
         self.pkg_ok = QPushButton('OK'); self.pkg_ok.setStyleSheet('background:#1953E3;color:white;font-weight:bold;padding:8px;border-radius:6px')
         self.pkg_ok.clicked.connect(self.pkg_confirm); pl.addWidget(self.pkg_ok)
         close_btn = QPushButton('閉じる'); close_btn.clicked.connect(lambda: (setattr(self.canvas,'move_mode',False), setattr(self.canvas,'_move_from',None), self.pkg.hide())); pl.addWidget(close_btn)
@@ -831,8 +826,12 @@ class Main(QMainWindow):
         names = {'line':'直線','polyline':'折れ線','curve':'曲線','arrow':'片矢印','darrow':'両矢印','freehand':'フリーハンド','ellipse':'円','triangle':'三角','rect':'四角','pentagon':'五角','star':'星','balloon':'吹き出し','heart':'ハート','fill':'塗りつぶし','crop':'切り取り','text':'文字','erase_part':'パーツ','erase_pen':'修正ペン'}
         self.statusBar().showMessage(f'モード: {names.get(self.canvas.mode, "なし")}')
         if hasattr(self, 'pkg'):
-            is_fill = self.canvas.mode == 'fill'
-            self.pkg_angle.setEnabled(not is_fill); self.pkg_alpha.setEnabled(is_fill); self.pkg_wave.setEnabled(self.canvas.mode in ('polyline','curve'))
+            m = self.canvas.mode
+            draw = m in ('line','polyline','curve','arrow','darrow','freehand','ellipse','triangle','rect','pentagon','star','balloon','heart')
+            self.pkg_style.setEnabled(draw); self.pkg_width.setEnabled(draw or m=='erase_pen')
+            self.pkg_color.setEnabled(draw or m=='fill'); self.pkg_angle.setEnabled(draw)
+            self.pkg_alpha.setEnabled(m=='fill'); self.pkg_wave.setEnabled(m in ('polyline','curve'))
+            self.pkg_move_btn.setEnabled(draw)
             if self.canvas.mode: self.pkg.show()  # 閉じるのは「閉じる」ボタンか×だけ
     def pkg_move(self):
         if self.canvas.last_draw and self.canvas.pix:

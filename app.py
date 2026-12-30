@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.96'
+VERSION = '0.1.97'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -783,6 +783,12 @@ class Main(QMainWindow):
         self.seek.sliderMoved.connect(self.player.setPosition)
         central = QWidget(); lay = QVBoxLayout(central)
         lay.addWidget(self.canvas, 1); lay.addWidget(self.video, 1); lay.addWidget(self.seek)
+        self.cut_panel = QWidget(); cp = QVBoxLayout(self.cut_panel)
+        row = QHBoxLayout(); self.cut_start = None; self.cut_end = None; self.cut_segs = []
+        self.cut_label = QLabel('開始 - / 終了 -')
+        for t, fn in [('開始位置', lambda: self._cut_mark(True)), ('終了位置', lambda: self._cut_mark(False)), ('残す範囲を追加', self._cut_add), ('最後を取り消し', lambda: (self.cut_segs.pop() if self.cut_segs else None, self._cut_refresh())), ('カットして保存', self._cut_save)]:
+            b = QPushButton(t); b.clicked.connect(fn); row.addWidget(b)
+        cp.addLayout(row); cp.addWidget(self.cut_label); self.cut_panel.hide(); lay.addWidget(self.cut_panel)
         self.setCentralWidget(central)
         tb = QToolBar(); self.addToolBar(tb); tb.setMovable(False); tb.setIconSize(QSize(30,30)); tb.setStyleSheet('QToolButton{padding:6px 8px}')
         icon_color = self.palette().color(QPalette.ColorRole.WindowText)
@@ -829,7 +835,7 @@ class Main(QMainWindow):
         self._shape_icon_sel = ''
         dl.addStretch(1)
         tabs.addTab(draw_w, '描画')
-        tabs.addTab(panel([('再生/停止', self.toggle_play), ('動画カット', self.cut_video)]), '動画')
+        tabs.addTab(panel([('再生/停止', self.toggle_play), ('動画カット', lambda: self.cut_panel.setVisible(not self.cut_panel.isVisible()))]), '動画')
         dock = QDockWidget('操作パネル', self); dock.setWidget(tabs)
         dock.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetMovable | QDockWidget.DockWidgetFeature.DockWidgetFloatable)
         dock.setAllowedAreas(Qt.DockWidgetArea.AllDockWidgetAreas); self.addDockWidget(Qt.DockWidgetArea.RightDockWidgetArea, dock)
@@ -1352,18 +1358,27 @@ class Main(QMainWindow):
     def toggle_play(self):
         if self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState: self.player.pause()
         else: self.player.play()
-    def cut_video(self):
+    def _fmt(self, ms): return f'{ms//60000}:{(ms//1000)%60:02d}'
+    def _cut_mark(self, start):
+        if start: self.cut_start = self.player.position()
+        else: self.cut_end = self.player.position()
+        self._cut_refresh()
+    def _cut_refresh(self):
+        a = self._fmt(self.cut_start) if self.cut_start is not None else '-'
+        b = self._fmt(self.cut_end) if self.cut_end is not None else '-'
+        segs = '、'.join(f'{self._fmt(int(x*1000))}-{self._fmt(int(y*1000))}' for x,y in self.cut_segs)
+        self.cut_label.setText(f'開始 {a} / 終了 {b}　残す範囲: {segs or "なし"}')
+    def _cut_add(self):
+        if self.cut_start is None or self.cut_end is None or self.cut_end <= self.cut_start:
+            QMessageBox.information(self,'動画カット','開始位置と終了位置を決めてください'); return
+        self.cut_segs.append((self.cut_start/1000, self.cut_end/1000)); self.cut_start=self.cut_end=None; self._cut_refresh()
+    def _cut_save(self):
+        if not self.cut_segs: QMessageBox.information(self,'動画カット','残す範囲を追加してください'); return
+        self.cut_video(self.cut_segs)
+    def cut_video(self, segs=None):
         if not self.current or self.current.suffix.lower() not in VID:
             QMessageBox.information(self, '動画カット', '動画を開いてください'); return
-        spec, ok = QInputDialog.getText(self, '動画カット',
-            '残す区間を「開始-終了,開始-終了」の秒数で入力（例: 0-10,20-35）')
-        if not ok or not spec.strip(): return
-        try:
-            segs = []
-            for part in spec.split(','):
-                a, b = part.split('-'); segs.append((float(a), float(b)))
-        except ValueError:
-            QMessageBox.warning(self, 'エラー', '入力形式が正しくありません'); return
+        if not segs: return
         if any(a < 0 or b <= a for a, b in segs):
             QMessageBox.warning(self, 'エラー', '区間は「開始<終了」で入力してください'); return
         ffmpeg = find_ffmpeg()

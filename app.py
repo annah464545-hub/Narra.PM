@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.104'
+VERSION = '0.1.105'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -185,8 +185,9 @@ class SeekBar(QWidget):
         for c in self.checks:
             if abs(e.position().x()-self._x(c))<6: self.checkpointClicked.emit(c); return
         v=self._v(e.position().x())
-        for i,(a,b,u) in enumerate(self.segs):
-            if a*1000<=v<=b*1000: self.segmentClicked.emit(i); return
+        if not self.detail:
+            for i,(a,b,u) in enumerate(self.segs):
+                if a*1000<=v<=b*1000: self.segmentClicked.emit(i); return
         self.down=True; self.val=max(self._range()[0],min(self._range()[1],self._v(e.position().x()))); self.sliderMoved.emit(self.val); self.update()
     def mouseMoveEvent(self,e):
         if self.down: self.val=max(self._range()[0],min(self._range()[1],self._v(e.position().x()))); self.sliderMoved.emit(self.val); self.update()
@@ -809,7 +810,7 @@ class Main(QMainWindow):
         self.player.setVideoOutput(self.video)
         self.seek = SeekBar(); self.seek.hide()
         self.player.positionChanged.connect(lambda p: None if self.seek.isSliderDown() else self.seek.setValue(p))
-        self.player.durationChanged.connect(lambda d: self.seek.setRange(0, d))
+        self.player.durationChanged.connect(lambda d: (self.seek.setRange(0, d), self._cut_refresh() if hasattr(self,'cut_label') else None))
         self.seek.sliderMoved.connect(self.player.setPosition); self.seek.checkpointClicked.connect(lambda c: self._detail(c)); self.seek.segmentClicked.connect(self._toggle_seg)
         central = QWidget(); lay = QVBoxLayout(central)
         lay.addWidget(self.canvas, 1); lay.addWidget(self.video, 1); lay.addWidget(self.seek)
@@ -1273,7 +1274,7 @@ class Main(QMainWindow):
         self.current = path; self.dirty = False; self.setWindowTitle(f'Narra.Photo&Movie v{VERSION} - {path.name}')
         if path.suffix.lower() in VID:
             self.canvas.hide(); self.video.show(); self.seek.show()
-            self.cut_segs=[]; self.cut_start=self.cut_end=None; self._cut_refresh()
+            self.cut_segs=[]; self.cut_start=self.cut_end=None; self.seek.detail=None; self._detail_check=None; self._cut_refresh()
             self.seek.setRange(0,0); self.seek.setValue(0); self.player.stop()
             self.player.setSource(QUrl.fromLocalFile(str(path))); self.player.play()
         else:
@@ -1396,25 +1397,39 @@ class Main(QMainWindow):
     def _fmt(self, ms): return f'{ms//60000}:{(ms//1000)%60:02d}'
     def _cut_check(self):
         pos = self.player.position()
-        if getattr(self.seek,'detail',None) and getattr(self,'_detail_check',None):
+        if getattr(self.seek,'detail',None) and getattr(self,'_detail_check',None) is not None:
             old=self._detail_check
-            for i,(a,b,u) in enumerate(self.cut_segs):
-                if int(b*1000)==old: self.cut_segs[i]=(a,pos/1000,u)
-                if int(a*1000)==old: self.cut_segs[i]=(pos/1000,b,u)
-            self._detail_check=pos; self.seek.detail=(max(0,pos-5000),pos+5000); self._cut_refresh(); return
+            lo=max([int(a*1000) for a,b,u in self.cut_segs if int(b*1000)==old] or [0])
+            hi=min([int(b*1000) for a,b,u in self.cut_segs if int(a*1000)==old] or [self.player.duration() or pos])
+            if any(int(a*1000)==old or int(b*1000)==old for a,b,u in self.cut_segs):
+                pos=max(lo+1,min(hi-1,pos)) if hi-lo>2 else old
+                for i,(a,b,u) in enumerate(self.cut_segs):
+                    if int(b*1000)==old: self.cut_segs[i]=(a,pos/1000,u)
+                    if int(a*1000)==old: self.cut_segs[i]=(pos/1000,b,u)
+                self._detail_check=pos; self.seek.detail=(max(0,pos-5000),pos+5000); self._cut_refresh(); return
+            self.seek.detail=None; self._detail_check=None
+        for i,(a,b,u) in enumerate(self.cut_segs):
+            if a*1000<pos<b*1000:
+                self.cut_segs[i:i+1]=[(a,pos/1000,u),(pos/1000,b,u)]; self._cut_refresh(); return
         prev = int(self.cut_segs[-1][1]*1000) if self.cut_segs else 0
         if pos>prev: self.cut_segs.append((prev/1000,pos/1000,True))
+        else: self.statusBar().showMessage('チェックは前のチェックより後の位置で押してください'); return
         self.cut_start=pos; self.cut_end=None; self._cut_refresh()
     def _toggle_seg(self,i):
-        a,b,u=self.cut_segs[i]; self.cut_segs[i]=(a,b,not u); self._cut_refresh()
+        if i<len(self.cut_segs):
+            a,b,u=self.cut_segs[i]; self.cut_segs[i]=(a,b,not u)
+        else:
+            dur=self.player.duration()/1000; prev=self.cut_segs[-1][1] if self.cut_segs else 0
+            if dur>prev: self.cut_segs.append((prev,dur,False))
+        self._cut_refresh()
     def _frame(self,d):
-        self.player.pause(); pos=max(0,self.player.position()+d*33); self.player.setPosition(pos)
-        if self.cut_segs:
-            a,b,u=self.cut_segs[-1]
-            if pos/1000>a: self.cut_segs[-1]=(a,pos/1000,u); self.cut_start=pos; self._cut_refresh()
+        self.player.pause(); pos=max(0,self.player.position()+d*33); self.player.setPosition(pos); self.seek.setValue(pos)
     def _detail(self,c):
-        self._detail_check = c
-        self.seek.detail = None if self.seek.detail else (max(0,c-5000), c+5000); self.seek.update()
+        if self.seek.detail and getattr(self,'_detail_check',None)==c:
+            self.seek.detail=None; self._detail_check=None
+        else:
+            self._detail_check=c; self.seek.detail=(max(0,c-5000), c+5000)
+        self.seek.update()
     def _cut_mark(self, start):
         if start: self.cut_start = self.player.position()
         else: self.cut_end = self.player.position()
@@ -1423,19 +1438,24 @@ class Main(QMainWindow):
         a = self._fmt(self.cut_start) if self.cut_start is not None else '-'
         b = self._fmt(self.cut_end) if self.cut_end is not None else '-'
         segs = '、'.join(f'{self._fmt(int(x*1000))}-{self._fmt(int(y*1000))}({"使用" if u else "不要"})' for x,y,u in self.cut_segs)
-        self.cut_label.setText(f'チェック {b}　範囲: {segs or "なし"}'); self.seek.segs=self.cut_segs; self.seek.checks=[int(y*1000) for x,y,u in self.cut_segs]+([self.cut_end] if self.cut_end else []); self.seek.update()
+        dur=self.player.duration()/1000; prev=self.cut_segs[-1][1] if self.cut_segs else 0; tail=[(prev,dur,True)] if dur>prev+0.05 else []
+        self.cut_label.setText(f'チェック {b}　範囲: {segs or "なし"}' + ('、最後まで(使用)' if tail else '')); self.seek.segs=self.cut_segs+tail; self.seek.checks=[int(y*1000) for x,y,u in self.cut_segs]+([self.cut_end] if self.cut_end else []); self.seek.update()
     def _cut_add(self, use=True):
-        if self.cut_start is None or self.cut_end is None or self.cut_end <= self.cut_start:
-            QMessageBox.information(self,'動画カット','開始位置と停止位置を決めてください'); return
-        self.cut_segs.append((self.cut_start/1000, self.cut_end/1000, use))
-        self.cut_start = self.cut_end; self.cut_end = None; self._cut_refresh()
+        pos=self.player.position()/1000
+        for i,(a,b,u) in enumerate(self.cut_segs):
+            if a<=pos<=b: self.cut_segs[i]=(a,b,use); self._cut_refresh(); return
+        dur=self.player.duration()/1000; prev=self.cut_segs[-1][1] if self.cut_segs else 0
+        if prev<pos<=dur: self.cut_segs.append((prev,dur,use)); self._cut_refresh(); return
+        QMessageBox.information(self,'動画カット','先にチェックで範囲を作ってください')
     def _cut_undo(self):
         if self.cut_segs:
-            a,b,u = self.cut_segs.pop(); self.cut_start = int(a*1000); self.cut_end = int(b*1000)
+            self.cut_segs.pop(); self.cut_start=None; self.cut_end=None; self.seek.detail=None; self._detail_check=None
         self._cut_refresh()
     def _cut_save(self):
-        if not any(u for a,b,u in self.cut_segs): QMessageBox.information(self,'動画カット','使用する範囲を決めてください'); return
-        self.cut_video([(a,b) for a,b,u in self.cut_segs if u])
+        dur=self.player.duration()/1000; prev=self.cut_segs[-1][1] if self.cut_segs else 0
+        segs=[(a,b) for a,b,u in self.cut_segs if u] + ([(prev,dur)] if dur>prev+0.05 else [])
+        if not segs: QMessageBox.information(self,'動画カット','使用する範囲を決めてください'); return
+        self.cut_video(segs)
     def cut_video(self, segs=None):
         if not self.current or self.current.suffix.lower() not in VID:
             QMessageBox.information(self, '動画カット', '動画を開いてください'); return

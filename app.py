@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.92'
+VERSION = '0.1.93'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -333,8 +333,8 @@ class Canvas(QLabel):
                 # その後の色・角度・太さ・移動・透過率の描き直しでも保つ。
                 fc = QColor(self.fill_color); fc.setAlpha(255); self.fill_color = fc
                 self.last_draw = (base, a, b, mode, angle, color, style, True, QColor(fc)) \
-                    + tuple(ld[9:13]) + (bool(with_border),)
-                pix = self.render_draw(base, a, b, mode, angle, color, style, True, fc,
+                    + tuple(ld[9:13]) + (bool(with_border), ld[14] if len(ld)>14 else color)
+                pix = self.render_draw(base, a, b, mode, angle, ld[14] if len(ld)>14 else color, style, True, fc,
                                        pen_w=ld[12] if len(ld) > 12 else None,
                                        fill_all=with_border)
                 self.win.set_image_pix(pix, keep_last=True)
@@ -560,7 +560,7 @@ class Canvas(QLabel):
             else:
                 self.draw_shape(p, self.start, end, self.head_len())
             p.end()
-            self.last_draw = (QPixmap(self.pix), QPoint(self.start), QPoint(end), self.mode, angle, QColor(self.pen_color), self.pen_style, self.fill, QColor(self.fill_color), free_pts, self.wave_width, self.wave_pitch, self.pen_w)
+            self.last_draw = (QPixmap(self.pix), QPoint(self.start), QPoint(end), self.mode, angle, QColor(self.pen_color), self.pen_style, self.fill, QColor(self.fill_color), free_pts, self.wave_width, self.wave_pitch, self.pen_w, False, QColor(self.pen_color))
             if self.mode in ('ellipse','rect','triangle','pentagon','star','balloon','heart'): self.drawn_shapes.append(self.last_draw)
             self.win.set_image_pix(pix, keep_last=True); self.win.pkg.show()
         elif self.mode == 'text':

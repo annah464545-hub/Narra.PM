@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.85'
+VERSION = '0.1.86'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -657,7 +657,7 @@ class Main(QMainWindow):
             lay.addStretch(1); return w
         # 階層表示: タブ「描画」の下は線／図形／塗りつぶしだけを最初に見せ、
         # グループ名をクリックした時だけ、その下の階層を開く（平置きにしない）。
-        self._menu_btns = []
+        self._menu_btns = []; self._menu_bodies = []
         draw_w = QWidget(); dl = QBoxLayout(QBoxLayout.Direction.TopToBottom, draw_w); dl.setContentsMargins(4,2,4,2)
         def group(name, items):
             box = QWidget(); bl = QVBoxLayout(box); bl.setContentsMargins(2,2,2,2)
@@ -666,7 +666,7 @@ class Main(QMainWindow):
             for label, fn in items:
                 b = QPushButton(label); b.setStyleSheet('text-align:left;border:none'); b.clicked.connect(fn); yl.addWidget(b)
                 self._menu_btns.append((label,b))
-            body.hide()
+            body.hide(); self._menu_bodies.append(body)
             head.clicked.connect(lambda: (body.setVisible(not body.isVisible()), head.setText(('▼ ' if body.isVisible() else '▶ ')+name)))
             bl.addWidget(head); bl.addWidget(body); bl.addStretch(1); dl.addWidget(box)
         group('線', [('╱ 直線',lambda:self.set_mode('line')),('⋀⋁ 折れ線',lambda:self.set_mode('polyline')),('〜 曲線',lambda:self.set_mode('curve')),('↗ 片矢印',lambda:self.set_mode('arrow')),('↔ 両矢印',lambda:self.set_mode('darrow')),('✎ フリーハンド',lambda:self.set_mode('freehand'))])
@@ -698,6 +698,10 @@ class Main(QMainWindow):
         float_btn = QPushButton(); float_btn.setIcon(toolbar_icon('detach', icon_color)); float_btn.setIconSize(QSize(18,18)); float_btn.setFixedSize(30,30)
         float_btn.clicked.connect(lambda: dock.setFloating(not dock.isFloating())); tl.addWidget(float_btn)
         dock.setTitleBarWidget(title_w)
+        def _warm():
+            for bd in self._menu_bodies:
+                bd.show(); bd.ensurePolished(); bd.layout().activate(); bd.hide()
+        QTimer.singleShot(0, _warm)
         zoom_w = QWidget(); zl = QHBoxLayout(zoom_w); zl.setContentsMargins(4, 0, 4, 0); zl.setSpacing(2)
         self.zoom_spin = QSpinBox(); self.zoom_spin.setRange(1, 9999); self.zoom_spin.setSingleStep(25); self.zoom_spin.setValue(100); self.zoom_spin.setSuffix('%'); self.zoom_spin.setKeyboardTracking(False)
         self.zoom_spin.valueChanged.connect(lambda v: self.set_zoom_abs(v/100))

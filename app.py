@@ -1,14 +1,14 @@
 """Narra.Photo&Movie (Narra.PM) - simple photo/movie viewer & light editor."""
 import bisect, math, os, re, shutil, subprocess, sys
 from pathlib import Path
-from PyQt6.QtCore import Qt, QEvent, QRect, QPoint, QPointF, QSize, QUrl, QFile, QFileInfo, QTimer
+from PyQt6.QtCore import Qt, pyqtSignal, QEvent, QRect, QPoint, QPointF, QSize, QUrl, QFile, QFileInfo, QTimer
 from PyQt6.QtGui import QPixmap, QPainter, QPen, QColor, QFont, QIcon, QImage, QImageReader, QPalette, QTransform, QAction, QPolygon, QPainterPath
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QToolBar,
     QMessageBox, QInputDialog, QDockWidget, QTabWidget, QTreeWidget, QTreeWidgetItem, QColorDialog, QSlider, QWidget, QVBoxLayout, QBoxLayout, QHBoxLayout, QPushButton, QDialog, QSpinBox, QDialogButtonBox, QPlainTextEdit, QLabel as _QL)
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.101'
+VERSION = '0.1.102'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -161,6 +161,33 @@ def _expand_border(data, bpl, w, h, seen, comp, bbox, target=None):
             if 0 <= nx < w and 0 <= ny < h and not seen[ny * w + nx] and is_border(nx, ny):
                 seen[ny * w + nx] = 1; queue.append((nx, ny, dist + 1))
     return (bx0, by0, bx1, by1)
+
+class SeekBar(QWidget):
+    sliderMoved = pyqtSignal(int); checkpointClicked = pyqtSignal(int)
+    def __init__(self):
+        super().__init__(); self.setMinimumHeight(28); self.lo=0; self.hi=0; self.val=0; self.down=False; self.segs=[]; self.checks=[]; self.detail=None
+    def setRange(self,a,b): self.lo,self.hi=a,b; self.update()
+    def setValue(self,v): self.val=v; self.update()
+    def value(self): return self.val
+    def isSliderDown(self): return self.down
+    def _range(self): return self.detail or (self.lo,self.hi)
+    def _x(self,v):
+        a,b=self._range(); return int((v-a)/max(b-a,1)*(self.width()-16))+8
+    def _v(self,x):
+        a,b=self._range(); return int(a+(x-8)/max(self.width()-16,1)*(b-a))
+    def paintEvent(self,e):
+        p=QPainter(self); p.fillRect(8,12,self.width()-16,4,QColor('#666'))
+        for a,b,u in self.segs:
+            p.fillRect(self._x(a*1000),12,max(self._x(b*1000)-self._x(a*1000),1),4,QColor('#1953E3' if u else '#e53935'))
+        for c in self.checks: p.fillRect(self._x(c)-1,4,2,20,QColor('#fff'))
+        p.setBrush(QColor('#4fc3f7')); p.drawEllipse(self._x(self.val)-6,8,12,12); p.end()
+    def mousePressEvent(self,e):
+        for c in self.checks:
+            if abs(e.position().x()-self._x(c))<6: self.checkpointClicked.emit(c); return
+        self.down=True; self.val=max(self._range()[0],min(self._range()[1],self._v(e.position().x()))); self.sliderMoved.emit(self.val); self.update()
+    def mouseMoveEvent(self,e):
+        if self.down: self.val=max(self._range()[0],min(self._range()[1],self._v(e.position().x()))); self.sliderMoved.emit(self.val); self.update()
+    def mouseReleaseEvent(self,e): self.down=False
 
 class Canvas(QLabel):
     def __init__(self, win):
@@ -777,16 +804,16 @@ class Main(QMainWindow):
         self.video = QVideoWidget(); self.video.hide()
         self.player = QMediaPlayer(); self.audio = QAudioOutput(); self.player.setAudioOutput(self.audio)
         self.player.setVideoOutput(self.video)
-        self.seek = QSlider(Qt.Orientation.Horizontal); self.seek.hide()
+        self.seek = SeekBar(); self.seek.hide()
         self.player.positionChanged.connect(lambda p: None if self.seek.isSliderDown() else self.seek.setValue(p))
         self.player.durationChanged.connect(lambda d: self.seek.setRange(0, d))
-        self.seek.sliderMoved.connect(self.player.setPosition)
+        self.seek.sliderMoved.connect(self.player.setPosition); self.seek.checkpointClicked.connect(lambda c: self._detail(c))
         central = QWidget(); lay = QVBoxLayout(central)
         lay.addWidget(self.canvas, 1); lay.addWidget(self.video, 1); lay.addWidget(self.seek)
         self.cut_panel = QWidget(); cp = QVBoxLayout(self.cut_panel)
         row = QHBoxLayout(); self.cut_start = None; self.cut_end = None; self.cut_segs = []
         self.cut_label = QLabel('開始 - / 終了 -')
-        for t, fn in [('開始位置', lambda: self._cut_mark(True)), ('停止位置', lambda: self._cut_mark(False)), ('この範囲を使用', lambda: self._cut_add(True)), ('この範囲は不要', lambda: self._cut_add(False)), ('最後を取り消し', self._cut_undo), ('カットして保存', self._cut_save)]:
+        for t, fn in [('チェック', self._cut_check), ('使用', lambda: self._cut_add(True)), ('不要', lambda: self._cut_add(False)), ('◀1フレーム', lambda: self._frame(-1)), ('1フレーム▶', lambda: self._frame(1)), ('最後を取り消し', self._cut_undo), ('カットして保存', self._cut_save)]:
             b = QPushButton(t); b.clicked.connect(fn); row.addWidget(b)
         cp.addLayout(row); cp.addWidget(self.cut_label); self.cut_panel.hide(); lay.addWidget(self.cut_panel)
         self.setCentralWidget(central)
@@ -1364,6 +1391,14 @@ class Main(QMainWindow):
         if self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState: self.player.pause()
         else: self.player.play()
     def _fmt(self, ms): return f'{ms//60000}:{(ms//1000)%60:02d}'
+    def _cut_check(self):
+        self.cut_end = self.player.position()
+        if self.cut_start is None: self.cut_start = 0
+        self.seek.checks = [int(b*1000) for a,b,u in self.cut_segs]+[self.cut_end]; self.seek.update(); self._cut_refresh()
+    def _frame(self,d):
+        self.player.pause(); self.player.setPosition(max(0,self.player.position()+d*33))
+    def _detail(self,c):
+        self.seek.detail = None if self.seek.detail else (max(0,c-5000), c+5000); self.seek.update()
     def _cut_mark(self, start):
         if start: self.cut_start = self.player.position()
         else: self.cut_end = self.player.position()
@@ -1372,7 +1407,7 @@ class Main(QMainWindow):
         a = self._fmt(self.cut_start) if self.cut_start is not None else '-'
         b = self._fmt(self.cut_end) if self.cut_end is not None else '-'
         segs = '、'.join(f'{self._fmt(int(x*1000))}-{self._fmt(int(y*1000))}({"使用" if u else "不要"})' for x,y,u in self.cut_segs)
-        self.cut_label.setText(f'開始 {a} / 停止 {b}　範囲: {segs or "なし"}')
+        self.cut_label.setText(f'チェック {b}　範囲: {segs or "なし"}'); self.seek.segs=self.cut_segs; self.seek.checks=[int(y*1000) for x,y,u in self.cut_segs]+([self.cut_end] if self.cut_end else []); self.seek.update()
     def _cut_add(self, use=True):
         if self.cut_start is None or self.cut_end is None or self.cut_end <= self.cut_start:
             QMessageBox.information(self,'動画カット','開始位置と停止位置を決めてください'); return

@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.87'
+VERSION = '0.1.88'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -152,8 +152,8 @@ class Canvas(QLabel):
             self.erase_part(self._to_img(e.position().toPoint())); return
         if self.mode == 'erase_pen' and self.pix:
             self.win.undo_stack.append((QPixmap(self.pix), self.win.dirty, QPixmap(self.base_pix) if getattr(self,'base_pix',None) else None)); self._erasing=True; self._erase_last=self._to_img(e.position().toPoint()); self.erase_at(self._erase_last); return
-        if self.mode == 'fill' and self.pix:
-            self.flood_fill(self._to_img(e.position().toPoint())); return
+        if self.mode in ('fill','fill_all') and self.pix:
+            self.flood_fill(self._to_img(e.position().toPoint()), self.mode=='fill_all'); return
         if self.mode and self.pix:
             self.start = self._to_img(e.position().toPoint()); self.cur = self.start
         elif self.pix and self.can_pan():
@@ -195,7 +195,7 @@ class Canvas(QLabel):
             seen.add((x,y)); stack += [(x+1,y),(x-1,y),(x,y+1),(x,y-1)]
         for x,y in seen: img.setPixel(x,y,bimg.pixel(x,y))
         self.win.set_image_pix(QPixmap.fromImage(img))
-    def flood_fill(self, pt):
+    def flood_fill(self, pt, with_border=False):
         # 描いた図形の内側は、元画像の図柄を拾わず図形の形そのもので塗る
         ld = self.last_draw
         if ld and ld[3] in ('ellipse','rect','triangle','pentagon','star','balloon','heart'):
@@ -305,21 +305,23 @@ class Canvas(QLabel):
         seen = bytearray(w * h)
         for y, x0, x1 in comp:
             seen[y * w + x0:y * w + x1 + 1] = b'\x01' * (x1 - x0 + 1)
-        dil = bytearray(seen)
-        row_mask = (1 << (8 * w)) - 1  # 右端からあふれた分を捨てる
-        y_lo, y_hi = max(0, by0 - 1), min(h - 1, by1 + 1)
-        for y in range(y_lo, y_hi + 1):
-            i = int.from_bytes(bytes(seen[y * w:(y + 1) * w]), 'little')
-            d = i | (i << 8) | (i >> 8)
-            if y > 0: d |= int.from_bytes(bytes(seen[(y - 1) * w:y * w]), 'little')
-            if y < h - 1: d |= int.from_bytes(bytes(seen[(y + 1) * w:(y + 2) * w]), 'little')
-            d &= row_mask
-            dil[y * w:(y + 1) * w] = d.to_bytes(w, 'little')
-            cand = (d ^ i).to_bytes(w, 'little')  # 新しく増えた境界候補だけ
-            for m in re.finditer(b'\x01', cand):
-                x = m.start(); o = y * bpl + x * 4
-                if False:
-                    dil[y * w + x] = 0  # 線そのものは塗らない
+        for _dil_i in range(10 if with_border else 1):
+            dil = bytearray(seen)
+            row_mask = (1 << (8 * w)) - 1  # 右端からあふれた分を捨てる
+            y_lo, y_hi = max(0, by0 - 1), min(h - 1, by1 + 1)
+            for y in range(y_lo, y_hi + 1):
+                i = int.from_bytes(bytes(seen[y * w:(y + 1) * w]), 'little')
+                d = i | (i << 8) | (i >> 8)
+                if y > 0: d |= int.from_bytes(bytes(seen[(y - 1) * w:y * w]), 'little')
+                if y < h - 1: d |= int.from_bytes(bytes(seen[(y + 1) * w:(y + 2) * w]), 'little')
+                d &= row_mask
+                dil[y * w:(y + 1) * w] = d.to_bytes(w, 'little')
+                cand = (d ^ i).to_bytes(w, 'little')  # 新しく増えた境界候補だけ
+                for m in re.finditer(b'\x01', cand):
+                    x = m.start(); o = y * bpl + x * 4
+                    if False:
+                        dil[y * w + x] = 0  # 線そのものは塗らない
+            seen = dil
         runs = []
         for y in range(y_lo, y_hi + 1):
             runs += [(y, m.start(), m.end() - 1)
@@ -666,7 +668,7 @@ class Main(QMainWindow):
             bl.addWidget(head); bl.addWidget(body); bl.addStretch(1); dl.addWidget(box)
         group('線', [('╱ 直線',lambda:self.set_mode('line')),('⋀⋁ 折れ線',lambda:self.set_mode('polyline')),('〜 曲線',lambda:self.set_mode('curve')),('↗ 片矢印',lambda:self.set_mode('arrow')),('↔ 両矢印',lambda:self.set_mode('darrow')),('✎ フリーハンド',lambda:self.set_mode('freehand'))])
         group('図形', [('円',lambda:self.set_mode('ellipse')),('三角',lambda:self.set_mode('triangle')),('四角',lambda:self.set_mode('rect')),('五角',lambda:self.set_mode('pentagon')),('星',lambda:self.set_mode('star')),('吹き出し',lambda:self.set_mode('balloon')),('ハート',lambda:self.set_mode('heart'))])
-        group('塗りつぶし', [('塗りつぶし',lambda:self.set_mode('fill'))])
+        group('塗りつぶし', [('枠線内塗りつぶし',lambda:self.set_mode('fill')),('枠線ごと塗りつぶし',lambda:self.set_mode('fill_all'))])
         group('文字', [('文字入力',lambda:self.set_mode('text'))])
         group('消去', [('パーツ',lambda:self.set_mode('erase_part')),('全パーツ',lambda:self.erase_all()),('修正ペン',lambda:self.set_mode('erase_pen'))])
         self._shape_btns = {}
@@ -745,7 +747,7 @@ class Main(QMainWindow):
         pp.end(); return QIcon(pm)
     def refresh_cursor(self):
         c = self.canvas
-        labels={'line':'直線','polyline':'折れ線','curve':'曲線','arrow':'片矢印','darrow':'両矢印','freehand':'フリーハンド','ellipse':'円','triangle':'三角','rect':'四角','pentagon':'五角','star':'星','balloon':'吹き出し','heart':'ハート','fill':'塗りつぶし','text':'文字入力','erase_part':'パーツ','erase_pen':'修正ペン'}
+        labels={'line':'直線','polyline':'折れ線','curve':'曲線','arrow':'片矢印','darrow':'両矢印','freehand':'フリーハンド','ellipse':'円','triangle':'三角','rect':'四角','pentagon':'五角','star':'星','balloon':'吹き出し','heart':'ハート','fill':'枠線内塗りつぶし','fill_all':'枠線ごと塗りつぶし','text':'文字入力','erase_part':'パーツ','erase_pen':'修正ペン'}
         for label,b in getattr(self,'_menu_btns',[]):
             sel = labels.get(c.mode) and label.endswith(labels[c.mode]) and not (c.mode=='erase_part' and label=='全パーツ')
             b.setStyleSheet('text-align:left;border:none;background:#add8e6;color:#000' if sel else 'text-align:left;border:none')
@@ -823,14 +825,14 @@ class Main(QMainWindow):
             return
         self.canvas.mode = None if self.canvas.mode == m and not was_move else m  # 移動中に同じ道具を押したら、解除してそのまま新しく描ける
         self.refresh_cursor()
-        names = {'line':'直線','polyline':'折れ線','curve':'曲線','arrow':'片矢印','darrow':'両矢印','freehand':'フリーハンド','ellipse':'円','triangle':'三角','rect':'四角','pentagon':'五角','star':'星','balloon':'吹き出し','heart':'ハート','fill':'塗りつぶし','crop':'切り取り','text':'文字','erase_part':'パーツ','erase_pen':'修正ペン'}
+        names = {'line':'直線','polyline':'折れ線','curve':'曲線','arrow':'片矢印','darrow':'両矢印','freehand':'フリーハンド','ellipse':'円','triangle':'三角','rect':'四角','pentagon':'五角','star':'星','balloon':'吹き出し','heart':'ハート','fill':'枠線内塗りつぶし','fill_all':'枠線ごと塗りつぶし','crop':'切り取り','text':'文字','erase_part':'パーツ','erase_pen':'修正ペン'}
         self.statusBar().showMessage(f'モード: {names.get(self.canvas.mode, "なし")}')
         if hasattr(self, 'pkg'):
             m = self.canvas.mode
             draw = m in ('line','polyline','curve','arrow','darrow','freehand','ellipse','triangle','rect','pentagon','star','balloon','heart')
             self.pkg_style.setEnabled(draw); self.pkg_width.setEnabled(draw or m=='erase_pen')
-            self.pkg_color.setEnabled(draw or m=='fill'); self.pkg_angle.setEnabled(draw)
-            self.pkg_alpha.setEnabled(m=='fill'); self.pkg_wave.setEnabled(m in ('polyline','curve'))
+            self.pkg_color.setEnabled(draw or m in ('fill','fill_all')); self.pkg_angle.setEnabled(draw)
+            self.pkg_alpha.setEnabled(m in ('fill','fill_all')); self.pkg_wave.setEnabled(m in ('polyline','curve'))
             self.pkg_move_btn.setEnabled(draw)
             if self.canvas.mode: self.pkg.show()  # 閉じるのは「閉じる」ボタンか×だけ
     def pkg_move(self):

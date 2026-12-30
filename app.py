@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.93'
+VERSION = '0.1.94'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -1398,6 +1398,9 @@ class Main(QMainWindow):
         else: super().keyPressEvent(e)
 
 if __name__ == '__main__':
+    try:
+        import ctypes; ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('Narra.PhotoMovie')
+    except Exception: pass
     app = QApplication(sys.argv)
     win = Main(); win.show()
     if len(sys.argv) > 1: win.load(Path(sys.argv[1]))

@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.97'
+VERSION = '0.1.98'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -786,7 +786,7 @@ class Main(QMainWindow):
         self.cut_panel = QWidget(); cp = QVBoxLayout(self.cut_panel)
         row = QHBoxLayout(); self.cut_start = None; self.cut_end = None; self.cut_segs = []
         self.cut_label = QLabel('開始 - / 終了 -')
-        for t, fn in [('開始位置', lambda: self._cut_mark(True)), ('終了位置', lambda: self._cut_mark(False)), ('残す範囲を追加', self._cut_add), ('最後を取り消し', lambda: (self.cut_segs.pop() if self.cut_segs else None, self._cut_refresh())), ('カットして保存', self._cut_save)]:
+        for t, fn in [('開始位置', lambda: self._cut_mark(True)), ('停止位置', lambda: self._cut_mark(False)), ('この範囲を使用', lambda: self._cut_add(True)), ('この範囲は不要', lambda: self._cut_add(False)), ('最後を取り消し', self._cut_undo), ('カットして保存', self._cut_save)]:
             b = QPushButton(t); b.clicked.connect(fn); row.addWidget(b)
         cp.addLayout(row); cp.addWidget(self.cut_label); self.cut_panel.hide(); lay.addWidget(self.cut_panel)
         self.setCentralWidget(central)
@@ -1366,15 +1366,20 @@ class Main(QMainWindow):
     def _cut_refresh(self):
         a = self._fmt(self.cut_start) if self.cut_start is not None else '-'
         b = self._fmt(self.cut_end) if self.cut_end is not None else '-'
-        segs = '、'.join(f'{self._fmt(int(x*1000))}-{self._fmt(int(y*1000))}' for x,y in self.cut_segs)
-        self.cut_label.setText(f'開始 {a} / 終了 {b}　残す範囲: {segs or "なし"}')
-    def _cut_add(self):
+        segs = '、'.join(f'{self._fmt(int(x*1000))}-{self._fmt(int(y*1000))}({"使用" if u else "不要"})' for x,y,u in self.cut_segs)
+        self.cut_label.setText(f'開始 {a} / 停止 {b}　範囲: {segs or "なし"}')
+    def _cut_add(self, use=True):
         if self.cut_start is None or self.cut_end is None or self.cut_end <= self.cut_start:
-            QMessageBox.information(self,'動画カット','開始位置と終了位置を決めてください'); return
-        self.cut_segs.append((self.cut_start/1000, self.cut_end/1000)); self.cut_start=self.cut_end=None; self._cut_refresh()
+            QMessageBox.information(self,'動画カット','開始位置と停止位置を決めてください'); return
+        self.cut_segs.append((self.cut_start/1000, self.cut_end/1000, use))
+        self.cut_start = self.cut_end; self.cut_end = None; self._cut_refresh()
+    def _cut_undo(self):
+        if self.cut_segs:
+            a,b,u = self.cut_segs.pop(); self.cut_start = int(a*1000); self.cut_end = int(b*1000)
+        self._cut_refresh()
     def _cut_save(self):
-        if not self.cut_segs: QMessageBox.information(self,'動画カット','残す範囲を追加してください'); return
-        self.cut_video(self.cut_segs)
+        if not any(u for a,b,u in self.cut_segs): QMessageBox.information(self,'動画カット','使用する範囲を決めてください'); return
+        self.cut_video([(a,b) for a,b,u in self.cut_segs if u])
     def cut_video(self, segs=None):
         if not self.current or self.current.suffix.lower() not in VID:
             QMessageBox.information(self, '動画カット', '動画を開いてください'); return

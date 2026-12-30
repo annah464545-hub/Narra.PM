@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.89'
+VERSION = '0.1.90'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -143,7 +143,7 @@ def _expand_border(data, bpl, w, h, seen, comp, bbox, target=None):
             return False
         # 枠線の色に近いか、境目のぼやけ（枠線と内側・外側の混ざり）で
         # 外側の色より枠線の色に近い画素までを枠線とする
-        return close(c, border, 96) or outside is None or dist2(c, border) <= dist2(c, outside)
+        return close(c, border, 48)
     # 枠線らしい画素だけをたどって広げる（距離の上限付きで、同じ色の
     # 隣の物へ際限なく漏れないようにする）
     # 近い順に広げる（深さ優先だと遠回りの経路で距離の上限に当たってしまう）
@@ -155,7 +155,7 @@ def _expand_border(data, bpl, w, h, seen, comp, bbox, target=None):
     while head < len(queue):
         x, y, dist = queue[head]; head += 1
         bx0 = min(bx0, x); bx1 = max(bx1, x); by0 = min(by0, y); by1 = max(by1, y)
-        if dist >= 64:
+        if dist >= 12:
             continue
         for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
             if 0 <= nx < w and 0 <= ny < h and not seen[ny * w + nx] and is_border(nx, ny):
@@ -422,12 +422,6 @@ class Canvas(QLabel):
                 for i, (x0, x1) in enumerate(gaps[y]):
                     if (y, i) not in outside:
                         comp.append((y, x0, x1))
-        if bx0 > 0 and by0 > 0 and bx1 < w - 1 and by1 < h - 1:
-            rows = {}
-            for y, x0, x1 in comp:
-                rows.setdefault(y, []).append((x0, x1))
-            for y, spans in rows.items():
-                comp.append((y, min(a for a,b in spans), max(b for a,b in spans)))
         # 境界のぼやけたピクセル（アンチエイリアスの縁）も塗る。ただし
         # 囲んでいる線そのもの（元の色と大きく違うピクセル）までは塗らない
         # ので、線が1ピクセルずつ削れて細くなることはない。

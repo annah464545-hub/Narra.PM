@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.90'
+VERSION = '0.1.91'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -171,7 +171,7 @@ class Canvas(QLabel):
         self.pen_color = QColor('#ff0000'); self.pen_w = 3; self.pen_style = Qt.PenStyle.SolidLine; self.zoom = 1.0
         self.pan = QPoint(0, 0); self._pan_from = None; self.shape_angle = 0; self.wave_width = 80; self.wave_pitch = 200;  # 幅=山頂から谷底までの全幅px、ピッチ=山から次の山までの距離px
         self.fill = False; self.fill_color = QColor(self.pen_color)  # 色は線・文字・塗りで兼用（透過率はfill_colorのalphaで保持）
-        self.text_size = None; self.text_angle = 0; self.preview_angle = None; self.preview_text = None; self.pending_text = None; self.mouse_img = None; self.text_pos = None; self._text_drag = None; self.last_draw = None; self.last_fill = None; self.move_mode = False; self._move_from = None; self.crop_rect = None; self._crop_drag = None; self._crop_move = None; self.crop_aspect = None
+        self.text_size = None; self.text_angle = 0; self.preview_angle = None; self.preview_text = None; self.pending_text = None; self.mouse_img = None; self.text_pos = None; self._text_drag = None; self.last_draw = None; self.drawn_shapes=[]; self.last_fill = None; self.move_mode = False; self._move_from = None; self.crop_rect = None; self._crop_drag = None; self._crop_move = None; self.crop_aspect = None
     def set_pix(self, pix):
         self.pix = pix; self.update_view()
     def can_pan(self):
@@ -324,7 +324,7 @@ class Canvas(QLabel):
         self.win.set_image_pix(QPixmap.fromImage(img))
     def flood_fill(self, pt, with_border=False):
         # 描いた図形の内側は、元画像の図柄を拾わず図形の形そのもので塗る
-        ld = self.last_draw
+        ld = next((x for x in reversed(getattr(self,'drawn_shapes',[])) if QRect(x[1],x[2]).normalized().contains(pt)), self.last_draw)
         if ld and ld[3] in ('ellipse','rect','triangle','pentagon','star','balloon','heart'):
             base, a, b, mode, angle, color, style = ld[:7]
             if QRect(a, b).normalized().contains(pt):
@@ -561,6 +561,7 @@ class Canvas(QLabel):
                 self.draw_shape(p, self.start, end, self.head_len())
             p.end()
             self.last_draw = (QPixmap(self.pix), QPoint(self.start), QPoint(end), self.mode, angle, QColor(self.pen_color), self.pen_style, self.fill, QColor(self.fill_color), free_pts, self.wave_width, self.wave_pitch, self.pen_w)
+            if self.mode in ('ellipse','rect','triangle','pentagon','star','balloon','heart'): self.drawn_shapes.append(self.last_draw)
             self.win.set_image_pix(pix, keep_last=True); self.win.pkg.show()
         elif self.mode == 'text':
             text, ok = QInputDialog.getText(self, 'テキスト', '文字を入力')

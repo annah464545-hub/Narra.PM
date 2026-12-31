@@ -1,14 +1,14 @@
 """Narra.Photo&Movie (Narra.PM) - simple photo/movie viewer & light editor."""
-import bisect, math, os, re, shutil, subprocess, sys
+import bisect, math, os, re, shutil, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 from PyQt6.QtCore import Qt, pyqtSignal, QEvent, QRect, QPoint, QPointF, QSize, QUrl, QFile, QFileInfo, QTimer, QSettings
 from PyQt6.QtGui import QPixmap, QPainter, QPen, QColor, QFont, QIcon, QImage, QImageReader, QPalette, QTransform, QAction, QPolygon, QPainterPath
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QToolBar,
-    QMessageBox, QInputDialog, QDockWidget, QTabWidget, QTreeWidget, QTreeWidgetItem, QColorDialog, QSlider, QWidget, QVBoxLayout, QBoxLayout, QHBoxLayout, QPushButton, QDialog, QSpinBox, QDialogButtonBox, QPlainTextEdit, QLabel as _QL)
+    QMessageBox, QInputDialog, QDockWidget, QTabWidget, QTreeWidget, QTreeWidgetItem, QColorDialog, QSlider, QWidget, QVBoxLayout, QBoxLayout, QHBoxLayout, QPushButton, QDialog, QProgressDialog, QSpinBox, QDialogButtonBox, QPlainTextEdit, QLabel as _QL)
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.110'
+VERSION = '0.1.111'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -1475,34 +1475,120 @@ class Main(QMainWindow):
         if not segs: return
         if any(a < 0 or b <= a for a, b in segs):
             QMessageBox.warning(self, 'エラー', '区間は「開始<終了」で入力してください'); return
+        if getattr(self, '_cut_saving', False) is True:
+            QMessageBox.information(self, '動画カット', '今、保存中です'); return
         ffmpeg = find_ffmpeg()
         if not ffmpeg:
             QMessageBox.warning(self, 'エラー',
                 'ffmpeg が見つかりません。Narra.PM.exe と同じフォルダに ffmpeg.exe を置いてください。'); return
         out, _ = QFileDialog.getSaveFileName(self, '保存先', '', 'MP4 (*.mp4)')
         if not out: return
-        def run(with_audio):
-            if with_audio:
-                filters = ''.join(f'[0:v]trim={a}:{b},setpts=PTS-STARTPTS[v{i}];[0:a]atrim={a}:{b},asetpts=PTS-STARTPTS[a{i}];'
-                                  for i, (a, b) in enumerate(segs))
-                concat_in = ''.join(f'[v{i}][a{i}]' for i in range(len(segs)))
-                fc = filters + f'{concat_in}concat=n={len(segs)}:v=1:a=1[outv][outa]'
-                maps = ['-map', '[outv]', '-map', '[outa]']
-            else:
-                filters = ''.join(f'[0:v]trim={a}:{b},setpts=PTS-STARTPTS[v{i}];'
-                                  for i, (a, b) in enumerate(segs))
-                concat_in = ''.join(f'[v{i}]' for i in range(len(segs)))
-                fc = filters + f'{concat_in}concat=n={len(segs)}:v=1:a=0[outv]'
-                maps = ['-map', '[outv]']
-            cmd = [ffmpeg, '-y', '-i', str(self.current), '-filter_complex', fc] + maps + ['-c:v','libx264','-preset','veryfast','-crf','18','-c:a','aac','-movflags','+faststart',out]
-            kw = {'creationflags': subprocess.CREATE_NO_WINDOW} if sys.platform == 'win32' else {}
-            return subprocess.run(cmd, capture_output=True, **kw)
-        r = run(True)
-        if r.returncode != 0: r = run(False)  # 音声のない動画向けに映像のみで再試行
-        if r.returncode == 0:
-            QMessageBox.information(self, '完了', '動画を保存しました')
+        if not out.lower().endswith('.mp4'): out += '.mp4'
+        src = str(self.current)
+        try:
+            same = os.path.samefile(src, out)
+        except OSError:
+            same = os.path.abspath(src).lower() == os.path.abspath(out).lower()
+        if same:
+            QMessageBox.warning(self, 'エラー', '元の動画と同じ名前には保存できません。別の名前を選んでください'); return
+        # まず一時ファイルへ書き、完成してから本来の名前へ移す。
+        # 途中で止めても、既にあったファイルや元の動画を壊さないため。
+        tmp = out + '.part.mp4'
+        total = sum(b - a for a, b in segs)
+        kw = {'creationflags': subprocess.CREATE_NO_WINDOW} if sys.platform == 'win32' else {}
+        # 音声があるか先に確かめる（無い動画で失敗してから丸ごとやり直さないため）
+        try:
+            probe = subprocess.run([ffmpeg, '-hide_banner', '-i', src],
+                                   capture_output=True, timeout=30, **kw)
+            with_audio = b'Audio:' in probe.stderr
+        except Exception:
+            with_audio = True
+        if with_audio:
+            filters = ''.join(f'[0:v]trim={a}:{b},setpts=PTS-STARTPTS[v{i}];[0:a]atrim={a}:{b},asetpts=PTS-STARTPTS[a{i}];'
+                              for i, (a, b) in enumerate(segs))
+            concat_in = ''.join(f'[v{i}][a{i}]' for i in range(len(segs)))
+            fc = filters + f'{concat_in}concat=n={len(segs)}:v=1:a=1[outv][outa]'
+            maps = ['-map', '[outv]', '-map', '[outa]']
         else:
-            QMessageBox.warning(self, 'エラー', r.stderr.decode(errors='ignore')[-500:])
+            filters = ''.join(f'[0:v]trim={a}:{b},setpts=PTS-STARTPTS[v{i}];'
+                              for i, (a, b) in enumerate(segs))
+            concat_in = ''.join(f'[v{i}]' for i in range(len(segs)))
+            fc = filters + f'{concat_in}concat=n={len(segs)}:v=1:a=0[outv]'
+            maps = ['-map', '[outv]']
+        cmd = [ffmpeg, '-y', '-hide_banner', '-nostats', '-progress', 'pipe:1',
+               '-i', src, '-filter_complex', fc] + maps + \
+              ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18',
+               '-c:a', 'aac', '-movflags', '+faststart', '-f', 'mp4', tmp]
+        self.player.pause()
+        state = {'done': False, 'rc': None, 'err': '', 'pos': 0.0, 'cancel': False, 'proc': None}
+        def work():
+            errf = tempfile.TemporaryFile()
+            try:
+                proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=errf, **kw)
+                state['proc'] = proc
+                if state['cancel']: proc.terminate()
+                for line in proc.stdout:
+                    if line.startswith(b'out_time_ms='):
+                        try: state['pos'] = int(line.split(b'=', 1)[1]) / 1e6
+                        except ValueError: pass
+                state['rc'] = proc.wait()
+            except Exception as e:
+                state['rc'] = -1; state['err'] = str(e)
+            finally:
+                try:
+                    errf.seek(0); state['err'] = errf.read().decode(errors='ignore')[-500:]
+                    errf.close()
+                except Exception: pass
+                state['done'] = True
+        dlg = QProgressDialog('動画を保存しています…', '中止', 0, 100, self)
+        dlg.setWindowTitle('動画カット'); dlg.setMinimumDuration(0)
+        dlg.setAutoClose(False); dlg.setAutoReset(False); dlg.setValue(0)
+        def cancel():
+            state['cancel'] = True
+            proc = state.get('proc')
+            if proc and proc.poll() is None:
+                try: proc.terminate()
+                except Exception: pass
+            dlg.setLabelText('中止しています…')
+        dlg.canceled.connect(cancel)
+        self._cut_saving = True
+        started = time.time()
+        timer = QTimer(self); self._cut_timer = timer
+        def tick():
+            if not state['done']:
+                pct = min(99, int(state['pos'] / total * 100)) if total > 0 else 0
+                dlg.setValue(pct)
+                dlg.setLabelText(f'動画を保存しています… {pct}%（{int(time.time()-started)}秒）')
+                return
+            timer.stop(); self._cut_saving = False; dlg.close()
+            ok = (not state['cancel'] and state['rc'] == 0
+                  and os.path.isfile(tmp) and os.path.getsize(tmp) > 1024)
+            if ok:
+                # 完成ファイルが実際に読めるか（長さが取れるか）確かめてから移す
+                try:
+                    chk = subprocess.run([ffmpeg, '-hide_banner', '-i', tmp],
+                                         capture_output=True, timeout=30, **kw)
+                    ok = b'Duration:' in chk.stderr and b'Video:' in chk.stderr
+                except Exception:
+                    ok = False
+            if ok:
+                try:
+                    os.replace(tmp, out)
+                    QMessageBox.information(self, '完了', '動画を保存しました')
+                    return
+                except OSError as e:
+                    state['err'] = str(e)
+            try:
+                if os.path.isfile(tmp): os.remove(tmp)
+            except OSError: pass
+            if state['cancel']:
+                QMessageBox.information(self, '動画カット', '保存を中止しました')
+            else:
+                QMessageBox.warning(self, 'エラー',
+                    '保存できませんでした。元のファイルはそのままです。\n' + (state['err'] or ''))
+        timer.timeout.connect(tick); timer.start(300)
+        threading.Thread(target=work, daemon=True).start()
+        dlg.exec()
     def paste_clipboard(self):
         img = QApplication.clipboard().image()
         if img.isNull():

@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.109'
+VERSION = '0.1.110'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -1494,7 +1494,7 @@ class Main(QMainWindow):
                 concat_in = ''.join(f'[v{i}]' for i in range(len(segs)))
                 fc = filters + f'{concat_in}concat=n={len(segs)}:v=1:a=0[outv]'
                 maps = ['-map', '[outv]']
-            cmd = [ffmpeg, '-y', '-i', str(self.current), '-filter_complex', fc] + maps + [out]
+            cmd = [ffmpeg, '-y', '-i', str(self.current), '-filter_complex', fc] + maps + ['-c:v','libx264','-preset','veryfast','-crf','18','-c:a','aac','-movflags','+faststart',out]
             kw = {'creationflags': subprocess.CREATE_NO_WINDOW} if sys.platform == 'win32' else {}
             return subprocess.run(cmd, capture_output=True, **kw)
         r = run(True)

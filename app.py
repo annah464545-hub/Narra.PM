@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.113'
+VERSION = '0.1.114'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -880,6 +880,9 @@ class Main(QMainWindow):
         self._shape_icon_sel = ''
         dl.addStretch(1)
         tabs.addTab(draw_w, '描画')
+        # フォトフレーム
+        fw=panel([('4:3フレーム', lambda: self._frame('43')), ('円形フレーム', lambda: self._frame('circle')), ('ハートフレーム', lambda: self._frame('heart')), ('印刷', self._print), ('PDF化', self._to_pdf)])
+        tabs.addTab(fw, 'フォトフレーム')
         tabs.addTab(panel([('再生/停止', self.toggle_play), ('動画カット', lambda: self.cut_panel.setVisible(not self.cut_panel.isVisible()))]), '動画')
         dock = QDockWidget('操作パネル', self); dock.setWidget(tabs)
         dock.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetMovable | QDockWidget.DockWidgetFeature.DockWidgetFloatable)
@@ -1268,11 +1271,58 @@ class Main(QMainWindow):
                 buf = bytearray(data); _blend_runs(buf, img.bytesPerLine(), runs, col); data[:] = buf
                 cv.last_fill = (base, runs, col); cv.fill_color = QColor(col)
                 cv.set_pix(QPixmap.fromImage(img)); self.dirty = True
+    def _frame(self, kind):
+        pix=self.canvas.pix
+        if not pix: return
+        w,h=pix.width(),pix.height()
+        if kind=='43': w=min(w,int(h*4/3)); h=int(w*3/4)
+        else: w=h=min(w,h)
+        src=pix.copy((pix.width()-w)//2,(pix.height()-h)//2,w,h)
+        out=QPixmap(w,h); out.fill(Qt.GlobalColor.transparent); qp=QPainter(out)
+        path=QPainterPath()
+        if kind=='circle': path.addEllipse(0,0,w,h)
+        elif kind=='heart':
+            path.moveTo(w/2,h*0.95); path.cubicTo(0,h*0.55,w*0.05,h*0.05,w*0.3,h*0.05); path.cubicTo(w*0.45,h*0.05,w/2,h*0.2,w/2,h*0.3); path.cubicTo(w/2,h*0.2,w*0.55,h*0.05,w*0.7,h*0.05); path.cubicTo(w*0.95,h*0.05,w,h*0.55,w/2,h*0.95)
+        else: path.addRect(0,0,w,h)
+        qp.setClipPath(path); qp.drawPixmap(0,0,src); qp.setClipping(False)
+        qp.setPen(QPen(self.canvas.color, max(2,self.canvas.pen_w))); qp.drawPath(path); qp.end()
+        self.canvas.set_pix(out); self.dirty=True
+    def _print(self):
+        from PyQt6.QtPrintSupport import QPrinter, QPrintDialog
+        pr=QPrinter(); 
+        if QPrintDialog(pr,self).exec():
+            qp=QPainter(pr); qp.drawPixmap(pr.pageRect(QPrinter.Unit.DevicePixel).toRect(), self.canvas.pix); qp.end()
+    def _to_pdf(self):
+        from PyQt6.QtGui import QPdfWriter
+        out,_=QFileDialog.getSaveFileName(self,'PDF化','','PDF (*.pdf)')
+        if out:
+            w=QPdfWriter(out); qp=QPainter(w); qp.drawPixmap(w.pageLayout().paintRectPixels(w.resolution()), self.canvas.pix); qp.end()
     def open_file(self):
         filt = '画像・動画 (' + ' '.join('*' + e for e in sorted(IMG | VID)) + ');;すべてのファイル (*.*)'
         path, _ = QFileDialog.getOpenFileName(self, '開く', '', filt)
         if path: self.load(Path(path))
     def load(self, path):
+        if path.suffix.lower() in ARC|{'.pdf','.docx','.xlsx'}:
+            import zipfile, tempfile, re
+            td=Path(tempfile.mkdtemp())
+            if path.suffix.lower() in ARC:
+                z=zipfile.ZipFile(path); names=[n for n in z.namelist() if Path(n).suffix.lower() in IMG]
+                for n in names: (td/Path(n).name).write_bytes(z.read(n))
+                if names: self.load(td/Path(names[0]).name)
+                return
+            if path.suffix.lower()=='.pdf':
+                import fitz; doc=fitz.open(path)
+                for i,page in enumerate(doc): page.get_pixmap(dpi=150).save(td/f'{i:04d}.png')
+                self.load(td/'0000.png'); return
+            # docx/xlsx text
+            z=zipfile.ZipFile(path); txt=[]
+            for n in z.namelist():
+                if n.endswith('.xml'):
+                    txt += re.findall(r'<[^>]*t[^>]*>([^<]+)</', z.read(n).decode(errors='ignore'))
+            img=QImage(1200,1600,QImage.Format.Format_RGB32); img.fill(QColor('#fff')); qp=QPainter(img); qp.setPen(QColor('#000'))
+            y=40
+            for t in txt[:200]: qp.drawText(40,y,t[:80]); y+=24
+            qp.end(); out=td/'doc.png'; img.save(str(out)); self.load(out); return
         if path.suffix.lower() == '.lnk':  # ショートカットは実体を解決
             target = QFileInfo(str(path)).symLinkTarget()
             if target: path = Path(target)

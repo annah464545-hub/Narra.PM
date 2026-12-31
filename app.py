@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.108'
+VERSION = '0.1.109'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -919,7 +919,7 @@ class Main(QMainWindow):
         close_btn = QPushButton('閉じる'); close_btn.clicked.connect(lambda: (setattr(self.canvas,'move_mode',False), setattr(self.canvas,'_move_from',None), self.pkg.hide())); pl.addWidget(close_btn)
         self.pkg = pkg; pkg.installEventFilter(self)  # ×で閉じた時も移動モードを解除する
         self.setAcceptDrops(True)
-        for w in (self.canvas, self.video, self.seek, self.cut_panel, central): w.setAcceptDrops(True); w.installEventFilter(self)
+        for w in [central]+central.findChildren(QWidget): w.setAcceptDrops(True); w.installEventFilter(self)
         self.statusBar().showMessage('ファイルを開いてください（ドラッグ＆ドロップもできます）')
     def dragEnterEvent(self, e):
         if e.mimeData().hasUrls(): e.acceptProposedAction()

@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.114'
+VERSION = '0.1.115'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -840,7 +840,7 @@ class Main(QMainWindow):
         from PyQt6.QtWidgets import QToolButton, QMenu
         file_btn = QToolButton(); file_btn.setIcon(toolbar_icon('file', icon_color)); file_btn.setIconSize(QSize(30,30)); file_btn.setToolTip('ファイル'); file_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
         fm = QMenu(file_btn); fm.setStyleSheet('QMenu{font-size:16px} QMenu::item{padding:8px 28px}')
-        for label, fn in [('開く', self.open_file), ('貼り付け', self.paste_clipboard), ('保存', self.save), ('名前を付けて保存', self.save_as)]:
+        for label, fn in [('開く', self.open_file), ('貼り付け', self.paste_clipboard), ('保存', self.save), ('名前を付けて保存', self.save_as), ('印刷', self._print), ('PDF化', self._to_pdf)]:
             act = fm.addAction(label); act.triggered.connect(fn)
         file_btn.setMenu(fm); tb.addWidget(file_btn)
         for kind, tip, fn in [('prev','前の画像',lambda: self.move(-1)), ('next','次の画像',lambda: self.move(1)), ('undo','戻す',self.undo),
@@ -871,6 +871,7 @@ class Main(QMainWindow):
         group('図形', [('円',lambda:self.set_mode('ellipse')),('三角',lambda:self.set_mode('triangle')),('四角',lambda:self.set_mode('rect')),('五角',lambda:self.set_mode('pentagon')),('星',lambda:self.set_mode('star')),('吹き出し',lambda:self.set_mode('balloon')),('ハート',lambda:self.set_mode('heart'))])
         group('塗りつぶし', [('枠線内塗りつぶし',lambda:self.set_mode('fill')),('枠線ごと塗りつぶし',lambda:self.set_mode('fill_all'))])
         group('文字', [('文字入力',lambda:self.set_mode('text'))])
+        group('フォトフレーム', [('4:3',lambda:self._frame('43')),('円形',lambda:self._frame('circle')),('ハート',lambda:self._frame('heart'))])
         group('消去', [('パーツ',lambda:self.set_mode('erase_part')),('全パーツ',lambda:self.erase_all()),('修正ペン',lambda:self.set_mode('erase_pen'))])
         self._shape_btns = {}
         for label,b in self._menu_btns:
@@ -880,9 +881,6 @@ class Main(QMainWindow):
         self._shape_icon_sel = ''
         dl.addStretch(1)
         tabs.addTab(draw_w, '描画')
-        # フォトフレーム
-        fw=panel([('4:3フレーム', lambda: self._frame('43')), ('円形フレーム', lambda: self._frame('circle')), ('ハートフレーム', lambda: self._frame('heart')), ('印刷', self._print), ('PDF化', self._to_pdf)])
-        tabs.addTab(fw, 'フォトフレーム')
         tabs.addTab(panel([('再生/停止', self.toggle_play), ('動画カット', lambda: self.cut_panel.setVisible(not self.cut_panel.isVisible()))]), '動画')
         dock = QDockWidget('操作パネル', self); dock.setWidget(tabs)
         dock.setFeatures(QDockWidget.DockWidgetFeature.DockWidgetMovable | QDockWidget.DockWidgetFeature.DockWidgetFloatable)
@@ -930,7 +928,7 @@ class Main(QMainWindow):
     def dropEvent(self, e):
         for u in e.mimeData().urls():
             path = Path(u.toLocalFile())
-            if path.suffix.lower() in IMG | VID | {'.lnk'}:
+            if path.suffix.lower() in IMG | VID | ARC | {'.lnk','.pdf','.docx','.xlsx'}:
                 self.load(path); break
     def confirm_discard(self):
         if not self.dirty: return True
@@ -981,6 +979,7 @@ class Main(QMainWindow):
             self.canvas.start = self.canvas.crop_rect.topLeft(); self.canvas.cur = self.canvas.crop_rect.bottomRight()
             self.canvas.update(); self.statusBar().showMessage('辺をドラッグして絞り、内側をドラッグして移動、ダブルクリックで切り取り確定')
     def set_mode(self, m):
+        self._frame_state = None
         was_move = getattr(self.canvas, 'move_mode', False)
         self.canvas.move_mode = False; self.canvas._move_from = None  # モード切替で移動を解除（文字の位置決めドラッグを効かせる）
         if self.canvas.pending_text:
@@ -1053,6 +1052,7 @@ class Main(QMainWindow):
             self.canvas.move_mode = False; self.canvas._move_from = None
         return super().eventFilter(obj, e)
     def pkg_confirm(self):
+        self._frame_state = None
         self.canvas.sync_drawn_shape()
         self.canvas.last_draw=None; self.canvas.last_fill=None; self.canvas.move_mode=False; self.canvas._move_from=None
         self.statusBar().showMessage('確定しました')
@@ -1126,6 +1126,8 @@ class Main(QMainWindow):
             QTimer.singleShot(0, lambda: dlg.move(self.x()+40, self.y()+80))
         def apply_w(v):
             self.canvas.pen_w = v; self.refresh_cursor()
+            if getattr(self, '_frame_state', None):
+                self._frame_state['w'] = v; self._frame_redraw(); return
             if self.canvas.mode in ('erase_pen','erase_part'): self.canvas.update(); return
             c = self.canvas
             if c.last_draw and c.pix and c.last_draw[0].size() == c.pix.size():
@@ -1255,6 +1257,8 @@ class Main(QMainWindow):
         c = QColorDialog.getColor(self.canvas.pen_color, self)
         if c.isValid():
             cv = self.canvas; cv.pen_color = c
+            if getattr(self, '_frame_state', None):
+                self._frame_state['color'] = QColor(c); self._frame_redraw(); return
             fc = QColor(c); fc.setAlpha(255); cv.fill_color = fc
             ld = cv.last_draw
             if ld:
@@ -1271,64 +1275,212 @@ class Main(QMainWindow):
                 buf = bytearray(data); _blend_runs(buf, img.bytesPerLine(), runs, col); data[:] = buf
                 cv.last_fill = (base, runs, col); cv.fill_color = QColor(col)
                 cv.set_pix(QPixmap.fromImage(img)); self.dirty = True
+    def _frame_path(self, kind, w, h, inset):
+        # 縁取りが画像の外へはみ出して半分消えないよう、線の中心を内側へ寄せる
+        x0, y0, x1, y1 = inset, inset, w - inset, h - inset
+        path = QPainterPath()
+        if kind == 'circle':
+            path.addEllipse(x0, y0, x1 - x0, y1 - y0)
+        elif kind == 'heart':
+            cx, ww, hh = w / 2, x1 - x0, y1 - y0
+            path.moveTo(cx, y0 + hh * 0.95)
+            path.cubicTo(x0, y0 + hh * 0.55, x0 + ww * 0.05, y0, x0 + ww * 0.3, y0)
+            path.cubicTo(x0 + ww * 0.45, y0, cx, y0 + hh * 0.18, cx, y0 + hh * 0.3)
+            path.cubicTo(cx, y0 + hh * 0.18, x0 + ww * 0.55, y0, x0 + ww * 0.7, y0)
+            path.cubicTo(x0 + ww * 0.95, y0, x1, y0 + hh * 0.55, cx, y0 + hh * 0.95)
+            path.closeSubpath()
+        else:
+            path.addRect(x0, y0, x1 - x0, y1 - y0)
+        return path
+    def _frame_render(self, st):
+        src, w, h = st['src'], st['src'].width(), st['src'].height()
+        out = QPixmap(w, h); out.fill(Qt.GlobalColor.transparent)
+        qp = QPainter(out); qp.setRenderHint(QPainter.RenderHint.Antialiasing)
+        qp.setClipPath(self._frame_path(st['kind'], w, h, 0))
+        qp.drawPixmap(0, 0, src); qp.setClipping(False)
+        bw = max(1, st['w'])
+        pen = QPen(st['color'], bw); pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        qp.setPen(pen); qp.setBrush(Qt.BrushStyle.NoBrush)
+        qp.drawPath(self._frame_path(st['kind'], w, h, bw / 2))
+        qp.end(); return out
+    def _frame_redraw(self):
+        st = getattr(self, '_frame_state', None)
+        if not st: return
+        self.canvas.set_pix(self._frame_render(st))
+        self.canvas.base_pix = QPixmap(self.canvas.pix)
+        self.dirty = True
     def _frame(self, kind):
-        pix=self.canvas.pix
-        if not pix: return
-        w,h=pix.width(),pix.height()
-        if kind=='43': w=min(w,int(h*4/3)); h=int(w*3/4)
-        else: w=h=min(w,h)
-        src=pix.copy((pix.width()-w)//2,(pix.height()-h)//2,w,h)
-        out=QPixmap(w,h); out.fill(Qt.GlobalColor.transparent); qp=QPainter(out)
-        path=QPainterPath()
-        if kind=='circle': path.addEllipse(0,0,w,h)
-        elif kind=='heart':
-            path.moveTo(w/2,h*0.95); path.cubicTo(0,h*0.55,w*0.05,h*0.05,w*0.3,h*0.05); path.cubicTo(w*0.45,h*0.05,w/2,h*0.2,w/2,h*0.3); path.cubicTo(w/2,h*0.2,w*0.55,h*0.05,w*0.7,h*0.05); path.cubicTo(w*0.95,h*0.05,w,h*0.55,w/2,h*0.95)
-        else: path.addRect(0,0,w,h)
-        qp.setClipPath(path); qp.drawPixmap(0,0,src); qp.setClipping(False)
-        qp.setPen(QPen(self.canvas.color, max(2,self.canvas.pen_w))); qp.drawPath(path); qp.end()
-        self.canvas.set_pix(out); self.dirty=True
+        pix = self.canvas.pix
+        if self.video.isVisible() or not pix or pix.isNull():
+            self.statusBar().showMessage('先に画像を開いてください'); return
+        w, h = pix.width(), pix.height()
+        if kind == '43':
+            if w * 3 > h * 4: w = int(h * 4 / 3)
+            else: h = int(w * 3 / 4)
+        else:
+            w = h = min(w, h)
+        src = pix.copy((pix.width() - w) // 2, (pix.height() - h) // 2, w, h)
+        st = {'kind': kind, 'src': src, 'w': max(2, self.canvas.pen_w), 'color': QColor(self.canvas.pen_color)}
+        self.canvas.drawn_shapes = []
+        self.set_image_pix(self._frame_render(st))  # 戻すで元の画像へ戻せる
+        self.canvas.base_pix = QPixmap(self.canvas.pix)
+        self._frame_state = st
+        self.canvas.mode = None; self.refresh_cursor()
+        # 図形と同じく、描画設定で太さ・色をその場で変えられる（OKで確定）
+        if hasattr(self, 'pkg'):
+            self.pkg_style.setEnabled(False); self.pkg_width.setEnabled(True)
+            self.pkg_color.setEnabled(True); self.pkg_angle.setEnabled(False)
+            self.pkg_alpha.setEnabled(False); self.pkg_wave.setEnabled(False)
+            self.pkg_move_btn.setEnabled(False); self.pkg.show()
+        self.statusBar().showMessage('フォトフレームを付けました。描画設定の太さ・色で縁を調整し、OKで確定してください')
     def _print(self):
+        if self.video.isVisible() or not self.canvas.pix or self.canvas.pix.isNull():
+            self.statusBar().showMessage('印刷できる画像がありません'); return
         from PyQt6.QtPrintSupport import QPrinter, QPrintDialog
-        pr=QPrinter(); 
-        if QPrintDialog(pr,self).exec():
-            qp=QPainter(pr); qp.drawPixmap(pr.pageRect(QPrinter.Unit.DevicePixel).toRect(), self.canvas.pix); qp.end()
+        pr = QPrinter()
+        if QPrintDialog(pr, self).exec():
+            rect = pr.pageRect(QPrinter.Unit.DevicePixel).toRect()
+            scaled = self.canvas.pix.scaled(rect.size(), Qt.AspectRatioMode.KeepAspectRatio,
+                                             Qt.TransformationMode.SmoothTransformation)
+            qp = QPainter(pr)
+            qp.drawPixmap(rect.x() + (rect.width() - scaled.width()) // 2,
+                          rect.y() + (rect.height() - scaled.height()) // 2, scaled)
+            qp.end()
     def _to_pdf(self):
-        from PyQt6.QtGui import QPdfWriter
-        out,_=QFileDialog.getSaveFileName(self,'PDF化','','PDF (*.pdf)')
-        if out:
-            w=QPdfWriter(out); qp=QPainter(w); qp.drawPixmap(w.pageLayout().paintRectPixels(w.resolution()), self.canvas.pix); qp.end()
+        if self.video.isVisible() or not self.canvas.pix or self.canvas.pix.isNull():
+            self.statusBar().showMessage('PDF化できる画像がありません'); return
+        from PyQt6.QtGui import QPdfWriter, QPageSize
+        out, _ = QFileDialog.getSaveFileName(self, 'PDF化', '', 'PDF (*.pdf)')
+        if not out: return
+        if not out.lower().endswith('.pdf'): out += '.pdf'
+        # 文書・PDFを開いている時は、その全ページをPDFにする（今の1枚だけにしない）
+        pages = getattr(self, '_doc_pages', None)
+        writer = QPdfWriter(out); writer.setPageSize(QPageSize(QPageSize.PageSizeId.A4))
+        qp = QPainter(writer)
+        for i, page_path in enumerate(pages or [None]):
+            if i: writer.newPage()
+            pix = QPixmap(str(page_path)) if page_path else self.canvas.pix
+            rect = writer.pageLayout().paintRectPixels(writer.resolution())
+            scaled = pix.scaled(rect.size(), Qt.AspectRatioMode.KeepAspectRatio,
+                                 Qt.TransformationMode.SmoothTransformation)
+            qp.drawPixmap(rect.x() + (rect.width() - scaled.width()) // 2,
+                          rect.y() + (rect.height() - scaled.height()) // 2, scaled)
+        qp.end()
+        self.statusBar().showMessage('PDFに保存しました')
     def open_file(self):
-        filt = '画像・動画 (' + ' '.join('*' + e for e in sorted(IMG | VID)) + ');;すべてのファイル (*.*)'
+        filt = '画像・動画・文書 (' + ' '.join('*' + e for e in sorted(IMG | VID | ARC | {'.pdf','.docx','.xlsx'})) + ');;すべてのファイル (*.*)'
         path, _ = QFileDialog.getOpenFileName(self, '開く', '', filt)
         if path: self.load(Path(path))
+    def _doc_lines(self, path):
+        # Word/Excelを、段落・表・シートの順序と数字を保って行の並びにする
+        lines = []
+        if path.suffix.lower() == '.docx':
+            import docx
+            doc = docx.Document(str(path))
+            body = doc.element.body
+            from docx.table import Table
+            from docx.text.paragraph import Paragraph
+            for child in body.iterchildren():
+                if child.tag.endswith('}p'):
+                    t = Paragraph(child, doc).text.strip()
+                    if t: lines.append(t)
+                elif child.tag.endswith('}tbl'):
+                    for row in Table(child, doc).rows:
+                        cells = [c.text.strip().replace(chr(10), ' ') for c in row.cells]
+                        if any(cells): lines.append(' | '.join(cells))
+        else:
+            import openpyxl
+            wb = openpyxl.load_workbook(str(path), data_only=True, read_only=True)
+            for ws in wb.worksheets:
+                lines.append(f'【{ws.title}】')
+                for row in ws.iter_rows(values_only=True):
+                    cells = ['' if v is None else str(v) for v in row]
+                    while cells and not cells[-1]: cells.pop()
+                    if any(cells): lines.append(' | '.join(cells))
+            wb.close()
+        return lines or ['（文字が見つかりませんでした）']
+    def _render_doc_pages(self, path, td):
+        # 行を折り返してページ画像にする（途中で切らず、全行を出す）
+        from PyQt6.QtGui import QFontMetrics
+        font = QFont('Yu Gothic UI', 22); fm = QFontMetrics(font)
+        W, H, M, LH = 1200, 1600, 60, 34
+        pages, img, qp, y = [], None, None, 0
+        def new_page():
+            nonlocal img, qp, y
+            if qp: qp.end()
+            img = QImage(W, H, QImage.Format.Format_RGB32); img.fill(QColor('#ffffff'))
+            qp = QPainter(img); qp.setPen(QColor('#000000')); qp.setFont(font); y = M + LH
+            pages.append(img)
+        new_page()
+        for line in self._doc_lines(path):
+            wrapped = []
+            cur = ''
+            for ch in line:
+                if fm.horizontalAdvance(cur + ch) > W - 2 * M and cur:
+                    wrapped.append(cur); cur = ch
+                else:
+                    cur += ch
+            wrapped.append(cur)
+            for part in wrapped:
+                if y > H - M: new_page()
+                qp.drawText(M, y, part); y += LH
+            y += 8
+        if qp: qp.end()
+        out = []
+        for i, im in enumerate(pages):
+            fp = td / f'{i:04d}.png'; im.save(str(fp)); out.append(fp)
+        return out
     def load(self, path):
-        if path.suffix.lower() in ARC|{'.pdf','.docx','.xlsx'}:
-            import zipfile, tempfile, re
-            td=Path(tempfile.mkdtemp())
-            if path.suffix.lower() in ARC:
-                z=zipfile.ZipFile(path); names=[n for n in z.namelist() if Path(n).suffix.lower() in IMG]
-                for n in names: (td/Path(n).name).write_bytes(z.read(n))
-                if names: self.load(td/Path(names[0]).name)
+        if path.suffix.lower() in ARC | {'.pdf', '.docx', '.xlsx'}:
+            if not self.confirm_discard(): return
+            import zipfile, tempfile
+            td = Path(tempfile.mkdtemp(prefix='narra-pm-'))
+            try:
+                if path.suffix.lower() in ARC:
+                    with zipfile.ZipFile(path) as z:
+                        names = sorted(n for n in z.namelist()
+                                       if Path(n).suffix.lower() in IMG and not n.endswith('/'))
+                        seen = {}
+                        for n in names:
+                            base = Path(n).name
+                            if base in seen:  # 同名ファイルで上書きしない
+                                base = f"{Path(base).stem}_{len(seen)}{Path(base).suffix}"
+                            seen[base] = n
+                            (td / base).write_bytes(z.read(n))
+                    if not seen:
+                        QMessageBox.warning(self, 'エラー', '書庫の中に画像が見つかりませんでした'); return
+                    self._doc_pages = None; self._doc_src = path
+                    self._load_folder(td, sorted(td.iterdir())[0])
+                    self.setWindowTitle(f'Narra.Photo&Movie v{VERSION} - {path.name}')
+                    return
+                if path.suffix.lower() == '.pdf':
+                    import fitz
+                    pages = []
+                    with fitz.open(path) as doc:
+                        for i, page in enumerate(doc):
+                            fp = td / f'{i:04d}.png'
+                            page.get_pixmap(dpi=150).save(str(fp)); pages.append(fp)
+                else:
+                    pages = self._render_doc_pages(path, td)
+            except Exception as e:
+                QMessageBox.warning(self, 'エラー', f'開けませんでした: {path.name}')
                 return
-            if path.suffix.lower()=='.pdf':
-                import fitz; doc=fitz.open(path)
-                for i,page in enumerate(doc): page.get_pixmap(dpi=150).save(td/f'{i:04d}.png')
-                self.load(td/'0000.png'); return
-            # docx/xlsx text
-            z=zipfile.ZipFile(path); txt=[]
-            for n in z.namelist():
-                if n.endswith('.xml'):
-                    txt += re.findall(r'<[^>]*t[^>]*>([^<]+)</', z.read(n).decode(errors='ignore'))
-            img=QImage(1200,1600,QImage.Format.Format_RGB32); img.fill(QColor('#fff')); qp=QPainter(img); qp.setPen(QColor('#000'))
-            y=40
-            for t in txt[:200]: qp.drawText(40,y,t[:80]); y+=24
-            qp.end(); out=td/'doc.png'; img.save(str(out)); self.load(out); return
+            if not pages:
+                QMessageBox.warning(self, 'エラー', 'ページが見つかりませんでした'); return
+            self._load_folder(td, pages[0])
+            # 元の文書名を保ち、PDF化では全ページを使えるようにする
+            self._doc_pages = pages; self._doc_src = path
+            self.setWindowTitle(f'Narra.Photo&Movie v{VERSION} - {path.name}（{len(pages)}ページ、◀▶でページ移動）')
+            return
         if path.suffix.lower() == '.lnk':  # ショートカットは実体を解決
             target = QFileInfo(str(path)).symLinkTarget()
             if target: path = Path(target)
         if not self.confirm_discard(): return
-        folder = path.parent
-        self.files = sorted([p for p in folder.iterdir() if p.suffix.lower() in IMG|VID])
+        self._doc_pages = None; self._doc_src = None
+        self._load_folder(path.parent, path)
+    def _load_folder(self, folder, path):
+        self._frame_state = None
+        self.files = sorted([p for p in folder.iterdir() if p.suffix.lower() in IMG | VID])
         self.idx = self.files.index(path) if path in self.files else -1
         self.show_file(path)
     def show_file(self, path):
@@ -1337,7 +1489,7 @@ class Main(QMainWindow):
             if getattr(self, '_text_ctl', None): self._text_ctl.accept()
         self.current = path; self.dirty = False; self.setWindowTitle(f'Narra.Photo&Movie v{VERSION} - {path.name}')
         if path.suffix.lower() in VID:
-            self.canvas.hide(); self.video.show(); self.seek.show(); self.tabs.setCurrentIndex(1); self.vol_row.show()
+            self.canvas.hide(); self.video.show(); self.seek.show(); self.tabs.setCurrentIndex([self.tabs.tabText(i) for i in range(self.tabs.count())].index('動画')); self.vol_row.show()
             self.cut_segs=[]; self.cut_start=self.cut_end=None; self.seek.detail=None; self._detail_check=None; self._cut_refresh()
             self.seek.setRange(0,0); self.seek.setValue(0); self.player.stop()
             self.player.setSource(QUrl.fromLocalFile(str(path))); self.player.play()
@@ -1401,6 +1553,8 @@ class Main(QMainWindow):
     def delete_file(self):
         if not getattr(self, 'current', None):
             self.statusBar().showMessage('削除できるファイルがありません'); return
+        if getattr(self, '_doc_src', None):
+            self.statusBar().showMessage('文書・書庫を開いている間は削除できません（元のファイルはそのままです）'); return
         target = self.current
         msg = f'{target.name} をゴミ箱へ移しますか？' + ('\n保存していない編集は消えます。' if self.dirty else '')
         if QMessageBox.question(self, '削除', msg) != QMessageBox.StandardButton.Yes: return
@@ -1422,6 +1576,7 @@ class Main(QMainWindow):
     def undo(self):
         if self.undo_stack:
             pix, was_dirty, base_pix = self.undo_stack.pop()
+            self._frame_state = None
             self.canvas.last_draw = None; self.canvas.last_fill = None; self.canvas.drawn_shapes = []
             self.canvas.move_mode = False; self.canvas._move_from = None
             self.canvas.base_pix = QPixmap(base_pix) if base_pix else None  # 元画像も一緒に復元（消去が効く状態に戻す）
@@ -1437,6 +1592,9 @@ class Main(QMainWindow):
             self.set_image_pix(self.canvas.pix.transformed(QTransform().rotate(90), Qt.TransformationMode.SmoothTransformation))  # 戻す用に回転前の元画像を積んでから差し替える
             if rotated_base is not None: self.canvas.base_pix=rotated_base
     def save(self):
+        if getattr(self, '_doc_src', None):
+            QMessageBox.information(self, '保存', '文書・書庫の中身は元のファイルへ上書き保存できません。「名前を付けて保存」でPNGかJPEGとして保存してください。元のファイルは変更されません。')
+            self.save_as(); return
         if self.current and self.canvas.pix and self.current.suffix.lower() in RAW | {'.heic', '.heif', '.avif'}:
             QMessageBox.information(self, '保存', 'この形式は元のファイルへ上書き保存できません。「名前を付けて保存」でPNGかJPEGとして保存してください。元のファイルは変更されません。')
             self.save_as(); return
@@ -1650,6 +1808,7 @@ class Main(QMainWindow):
             if getattr(self, '_text_ctl', None): self._text_ctl.accept()
         self.player.stop(); self.canvas.show(); self.video.hide(); self.seek.hide(); self.vol_row.hide()
         self.current = None; self.files = []; self.idx = -1; self.undo_stack = []
+        self._doc_pages = None; self._doc_src = None; self._frame_state = None
         self.canvas.mode = None; self.canvas.crop_rect = None; self.canvas.start = None; self.canvas.cur = None; self.canvas.zoom = 1.0; self.canvas.pan = QPoint(0, 0); self.canvas.last_draw = None; self.canvas.last_fill = None; self.canvas.move_mode = False; self.canvas._move_from = None; self.canvas.drawn_shapes = []
         self.zoom_spin.blockSignals(True); self.zoom_spin.setValue(100); self.zoom_spin.blockSignals(False)
         self.canvas.set_pix(QPixmap.fromImage(img)); self.canvas.base_pix=QPixmap.fromImage(img); self.dirty = True; self.fit_zoom(); self.refresh_cursor()

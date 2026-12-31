@@ -3,3 +3,5 @@ Pillow
 pillow-heif
 rawpy
 PyMuPDF
+python-docx
+openpyxl

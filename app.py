@@ -1,14 +1,14 @@
 """Narra.Photo&Movie (Narra.PM) - simple photo/movie viewer & light editor."""
 import bisect, math, os, re, shutil, subprocess, sys
 from pathlib import Path
-from PyQt6.QtCore import Qt, pyqtSignal, QEvent, QRect, QPoint, QPointF, QSize, QUrl, QFile, QFileInfo, QTimer
+from PyQt6.QtCore import Qt, pyqtSignal, QEvent, QRect, QPoint, QPointF, QSize, QUrl, QFile, QFileInfo, QTimer, QSettings
 from PyQt6.QtGui import QPixmap, QPainter, QPen, QColor, QFont, QIcon, QImage, QImageReader, QPalette, QTransform, QAction, QPolygon, QPainterPath
 from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QToolBar,
     QMessageBox, QInputDialog, QDockWidget, QTabWidget, QTreeWidget, QTreeWidgetItem, QColorDialog, QSlider, QWidget, QVBoxLayout, QBoxLayout, QHBoxLayout, QPushButton, QDialog, QSpinBox, QDialogButtonBox, QPlainTextEdit, QLabel as _QL)
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.107'
+VERSION = '0.1.108'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -822,8 +822,16 @@ class Main(QMainWindow):
         for t, fn in [('チェック', self._cut_check), ('使用', lambda: self._cut_add(True)), ('不要', lambda: self._cut_add(False)), ('◀1フレーム', lambda: self._frame(-1)), ('1フレーム▶', lambda: self._frame(1)), ('最後を取り消し', self._cut_undo), ('カットして保存', self._cut_save)]:
             b = QPushButton(t); b.clicked.connect(fn); row.addWidget(b)
         cp.addLayout(row)
-        vrow=QHBoxLayout(); vrow.addWidget(QLabel('音量')); vol=QSlider(Qt.Orientation.Horizontal); vol.setRange(0,100); vol.setValue(50); self.audio.setVolume(0.5)
-        vol.valueChanged.connect(lambda v: self.audio.setVolume(v/100)); vrow.addWidget(vol); cp.addLayout(vrow)
+        # 音量はカット用パネルの中ではなく、動画を開いている間いつでも出しておく
+        # （再生だけの時にもテレビ側で調整しなくて済むように）。前回の音量を覚える。
+        self._settings=QSettings('Narra','PhotoMovie')
+        try: _vol=max(0,min(100,int(self._settings.value('volume',50))))
+        except (TypeError,ValueError): _vol=50
+        self.vol_row=QWidget(); vrow=QHBoxLayout(self.vol_row); vrow.setContentsMargins(8,0,8,0)
+        vrow.addWidget(QLabel('音量')); vol=QSlider(Qt.Orientation.Horizontal); vol.setRange(0,100); vol.setValue(_vol); self.audio.setVolume(_vol/100)
+        self.vol_label=QLabel(f'{_vol}%')
+        vol.valueChanged.connect(lambda v:(self.audio.setVolume(v/100),self.vol_label.setText(f'{v}%'),self._settings.setValue('volume',v)))
+        vrow.addWidget(vol); vrow.addWidget(self.vol_label); self.vol_row.hide(); lay.addWidget(self.vol_row)
         cp.addWidget(self.cut_label); self.cut_panel.hide(); lay.addWidget(self.cut_panel)
         self.setCentralWidget(central)
         tb = QToolBar(); self.addToolBar(tb); tb.setMovable(False); tb.setIconSize(QSize(30,30)); tb.setStyleSheet('QToolButton{padding:6px 8px}')
@@ -1278,12 +1286,12 @@ class Main(QMainWindow):
             if getattr(self, '_text_ctl', None): self._text_ctl.accept()
         self.current = path; self.dirty = False; self.setWindowTitle(f'Narra.Photo&Movie v{VERSION} - {path.name}')
         if path.suffix.lower() in VID:
-            self.canvas.hide(); self.video.show(); self.seek.show()
+            self.canvas.hide(); self.video.show(); self.seek.show(); self.vol_row.show()
             self.cut_segs=[]; self.cut_start=self.cut_end=None; self.seek.detail=None; self._detail_check=None; self._cut_refresh()
             self.seek.setRange(0,0); self.seek.setValue(0); self.player.stop()
             self.player.setSource(QUrl.fromLocalFile(str(path))); self.player.play()
         else:
-            self.player.stop(); self.video.hide(); self.seek.hide(); self.canvas.show()
+            self.player.stop(); self.video.hide(); self.seek.hide(); self.vol_row.hide(); self.canvas.show()
             reader = QImageReader(str(path)); reader.setAutoTransform(True)
             pix = QPixmap.fromImage(reader.read())
             if pix.isNull():
@@ -1357,7 +1365,7 @@ class Main(QMainWindow):
         if self.files:
             self.idx = min(self.idx, len(self.files)-1); self.show_file(self.files[self.idx])
         else:
-            self.current = None; self.video.hide(); self.seek.hide(); self.canvas.show()
+            self.current = None; self.video.hide(); self.seek.hide(); self.vol_row.hide(); self.canvas.show()
             self.canvas.set_pix(QPixmap()); self.canvas.base_pix=None; self.canvas.move_mode=False; self.canvas._move_from=None; self.setWindowTitle(f'Narra.Photo&Movie v{VERSION}')
         self.statusBar().showMessage('ゴミ箱へ移しました')
     def undo(self):
@@ -1503,7 +1511,7 @@ class Main(QMainWindow):
         if self.canvas.pending_text:
             self.canvas.cancel_text()
             if getattr(self, '_text_ctl', None): self._text_ctl.accept()
-        self.player.stop(); self.canvas.show(); self.video.hide(); self.seek.hide()
+        self.player.stop(); self.canvas.show(); self.video.hide(); self.seek.hide(); self.vol_row.hide()
         self.current = None; self.files = []; self.idx = -1; self.undo_stack = []
         self.canvas.mode = None; self.canvas.crop_rect = None; self.canvas.start = None; self.canvas.cur = None; self.canvas.zoom = 1.0; self.canvas.pan = QPoint(0, 0); self.canvas.last_draw = None; self.canvas.last_fill = None; self.canvas.move_mode = False; self.canvas._move_from = None; self.canvas.drawn_shapes = []
         self.zoom_spin.blockSignals(True); self.zoom_spin.setValue(100); self.zoom_spin.blockSignals(False)
@@ -1523,7 +1531,13 @@ class Main(QMainWindow):
         else: super().keyPressEvent(e)
 
 if __name__ == '__main__':
+    if sys.platform == 'win32':
+        # タスクバーのアイコンが古いショートカット側に引っ張られて汎用アイコンに
+        # ならないよう、このアプリ自身のIDをWindowsに名乗る（窓を作る前に）。
+        try:
+            import ctypes; ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('Narra.PhotoMovie')
+        except Exception: pass
     app = QApplication(sys.argv)
-    win = Main(); win.setStyleSheet('QMainWindow{background:#2b2b2b}'); win.show(); app.processEvents()
+    win = Main(); win.setWindowOpacity(0); win.show(); QTimer.singleShot(400, lambda: win.setWindowOpacity(1)); app.processEvents()
     if len(sys.argv) > 1: win.load(Path(sys.argv[1]))
     sys.exit(app.exec())

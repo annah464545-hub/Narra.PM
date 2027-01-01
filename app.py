@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.120'
+VERSION = '0.1.121'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -321,6 +321,8 @@ class Canvas(QLabel):
             self._pan_from = (e.position().toPoint(), QPoint(self.pan))
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
     def mouseDoubleClickEvent(self, e):
+        if getattr(self.win, '_frame_pending', None) and self.crop_rect is not None and self.pix:
+            self.win._frame_confirm(); return
         if self.mode == 'crop' and self.crop_rect is not None and self.pix:
             r = self.crop_rect.intersected(self.pix.rect()); self.crop_rect = None; self.mode = None; self.drawn_shapes = []
             self.start = None; self.cur = None
@@ -777,7 +779,24 @@ class Canvas(QLabel):
                 sx = self.pm.width()/self.pix.width(); sy = self.pm.height()/self.pix.height()
                 a = QPoint(int(ox+self.start.x()*sx), int(oy+self.start.y()*sy))
                 b = QPoint(int(ox+self.cur.x()*sx), int(oy+self.cur.y()*sy))
-                if self.mode == 'crop':
+                if self.mode == 'crop' and getattr(self.win, '_frame_pending', None):
+                    rr = QRect(a, b).normalized(); st = getattr(self.win, '_frame_state', None) or {}
+                    bw = st.get('w', 0)
+                    p.setPen(QPen(QColor('#1953E3'), 1, Qt.PenStyle.DashLine)); p.setBrush(Qt.BrushStyle.NoBrush); p.drawRect(rr)
+                    p.save(); p.translate(rr.x(), rr.y()); p.scale(sx, sy)
+                    if bw > 0:
+                        pen = QPen(st.get('color', QColor('#1953E3')), bw); pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+                    else:
+                        pen = QPen(QColor('#1953E3'), max(1.0, 2 / max(sx, 0.01)), Qt.PenStyle.DashLine)
+                    p.setPen(pen)
+                    p.drawPath(self.win._frame_path(self.win._frame_pending, self.crop_rect.width(), self.crop_rect.height(), bw / 2 if bw > 0 else 0))
+                    p.restore()
+                    p.setPen(QPen(QColor('#1953E3'), 1)); p.setBrush(QColor('#ffffff'))
+                    for hx in (rr.left(), (rr.left() + rr.right()) // 2, rr.right()):
+                        for hy in (rr.top(), (rr.top() + rr.bottom()) // 2, rr.bottom()):
+                            if hx == (rr.left() + rr.right()) // 2 and hy == (rr.top() + rr.bottom()) // 2: continue
+                            p.drawRect(hx - 4, hy - 4, 8, 8)
+                elif self.mode == 'crop':
                     p.setPen(QPen(QColor('#1953E3'), 2)); p.drawRect(QRect(a, b).normalized())
                 else:
                     pen = QPen(self.pen_color, max(1, round(self.eff_width()*sx)), self.pen_style)
@@ -863,7 +882,7 @@ class Main(QMainWindow):
             body = QWidget(); yl = QVBoxLayout(body); yl.setContentsMargins(12,0,0,0)
             for label, fn in items:
                 b = QPushButton(label); b.setStyleSheet('text-align:left;border:none'); b.clicked.connect(fn); yl.addWidget(b)
-                self._menu_btns.append((label,b))
+                self._menu_btns.append((label,b,name))
             body.hide(); self._menu_bodies.append(body)
             head.clicked.connect(lambda: (body.setVisible(not body.isVisible()), head.setText(('▼ ' if body.isVisible() else '▶ ')+name)))
             bl.addWidget(head); bl.addWidget(body); bl.addStretch(1); dl.addWidget(box)
@@ -871,12 +890,14 @@ class Main(QMainWindow):
         group('図形', [('円形',lambda:self.set_mode('ellipse')),('三角',lambda:self.set_mode('triangle')),('四角',lambda:self.set_mode('rect')),('五角',lambda:self.set_mode('pentagon')),('星',lambda:self.set_mode('star')),('吹き出し',lambda:self.set_mode('balloon')),('ハート',lambda:self.set_mode('heart'))])
         group('塗りつぶし', [('枠線内塗りつぶし',lambda:self.set_mode('fill')),('枠線ごと塗りつぶし',lambda:self.set_mode('fill_all'))])
         group('文字', [('文字入力',lambda:self.set_mode('text'))])
-        group('フォトフレーム', [('4:3',lambda:self._photo_frame('43')),('円形',lambda:self._photo_frame('circle')),('ハート',lambda:self._photo_frame('heart')),('枠線  ●━━○',lambda:self._frame_border(not (getattr(self,'_frame_state',None) and self._frame_state['w']>0))),('大きく',lambda:self._frame_adjust(0,0,1.1)),('小さく',lambda:self._frame_adjust(0,0,0.9)),('←',lambda:self._frame_adjust(-20,0,1)),('→',lambda:self._frame_adjust(20,0,1)),('↑',lambda:self._frame_adjust(0,-20,1)),('↓',lambda:self._frame_adjust(0,20,1))])
+        group('フォトフレーム', [('4:3',lambda:self._photo_frame('43')),('円形',lambda:self._photo_frame('circle')),('ハート',lambda:self._photo_frame('heart')),('枠線 ON  ○━━●',lambda:self._frame_border(not getattr(self,'_frame_border_on',True)))])
         group('消去', [('パーツ',lambda:self.set_mode('erase_part')),('全パーツ',lambda:self.erase_all()),('修正ペン',lambda:self.set_mode('erase_pen'))])
-        self._shape_btns = {}
-        for label,b in self._menu_btns:
-            if label in ('円形','三角','四角','五角','星','吹き出し','ハート'):
-                self._shape_btns[label] = b
+        self._shape_btns = {}; self._frame_toggle_btn = None
+        for label,b,grp in self._menu_btns:
+            if grp == 'フォトフレーム' and label.startswith('枠線'):
+                self._frame_toggle_btn = b
+            if label in ('円形','三角','四角','五角','星','吹き出し','ハート') and (grp == '図形' or (grp == 'フォトフレーム' and label == '円形')):
+                if grp == '図形': self._shape_btns[label] = b
                 b.setIcon(self.shape_icon(label, self.palette().color(QPalette.ColorRole.WindowText))); b.setIconSize(QSize(18,18))
         self._shape_icon_sel = ''
         dl.addStretch(1)
@@ -951,8 +972,9 @@ class Main(QMainWindow):
     def refresh_cursor(self):
         c = self.canvas
         labels={'line':'直線','polyline':'折れ線','curve':'曲線','arrow':'片矢印','darrow':'両矢印','freehand':'フリーハンド','ellipse':'円形','triangle':'三角','rect':'四角','pentagon':'五角','star':'星','balloon':'吹き出し','heart':'ハート','fill':'枠線内塗りつぶし','fill_all':'枠線ごと塗りつぶし','text':'文字入力','erase_part':'パーツ','erase_pen':'修正ペン'}
-        for label,b in getattr(self,'_menu_btns',[]):
-            sel = labels.get(c.mode) and label.endswith(labels[c.mode]) and not (c.mode=='erase_part' and label=='全パーツ')
+        groups={'line':'線','polyline':'線','curve':'線','arrow':'線','darrow':'線','freehand':'線','ellipse':'図形','triangle':'図形','rect':'図形','pentagon':'図形','star':'図形','balloon':'図形','heart':'図形','fill':'塗りつぶし','fill_all':'塗りつぶし','text':'文字','erase_part':'消去','erase_pen':'消去'}
+        for label,b,grp in getattr(self,'_menu_btns',[]):
+            sel = labels.get(c.mode) and grp == groups.get(c.mode) and label.endswith(labels[c.mode]) and not (c.mode=='erase_part' and label=='全パーツ')
             b.setStyleSheet('text-align:left;border:none;background:#add8e6;color:#000' if sel else 'text-align:left;border:none')
         # 選択中の図形アイコンだけ黒に描き直す（白い線画は水色ハイライトに埋もれる）。
         sel_shape = labels.get(c.mode) if labels.get(c.mode) in getattr(self,'_shape_btns',{}) else None
@@ -968,6 +990,7 @@ class Main(QMainWindow):
             c.setCursor(Qt.CursorShape.CrossCursor if c.mode else
                         Qt.CursorShape.OpenHandCursor if c.can_pan() else Qt.CursorShape.ArrowCursor)
     def start_crop(self):
+        self._frame_cancel()
         self.canvas.move_mode = False; self.canvas._move_from = None
         if self.canvas.pending_text:
             self.set_mode('crop'); return
@@ -979,7 +1002,7 @@ class Main(QMainWindow):
             self.canvas.start = self.canvas.crop_rect.topLeft(); self.canvas.cur = self.canvas.crop_rect.bottomRight()
             self.canvas.update(); self.statusBar().showMessage('辺をドラッグして絞り、内側をドラッグして移動、ダブルクリックで切り取り確定')
     def set_mode(self, m):
-        self._frame_state = None
+        self._frame_cancel()
         was_move = getattr(self.canvas, 'move_mode', False)
         self.canvas.move_mode = False; self.canvas._move_from = None  # モード切替で移動を解除（文字の位置決めドラッグを効かせる）
         if self.canvas.pending_text:
@@ -1052,6 +1075,8 @@ class Main(QMainWindow):
             self.canvas.move_mode = False; self.canvas._move_from = None
         return super().eventFilter(obj, e)
     def pkg_confirm(self):
+        if getattr(self, '_frame_pending', None):
+            self._frame_confirm(); return
         self._frame_state = None
         self.canvas.sync_drawn_shape()
         self.canvas.last_draw=None; self.canvas.last_fill=None; self.canvas.move_mode=False; self.canvas._move_from=None
@@ -1120,6 +1145,7 @@ class Main(QMainWindow):
         btns = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         lay.addWidget(btns); btns.accepted.connect(dlg.accept); btns.rejected.connect(dlg.reject)
         orig_w = self.canvas.pen_w; orig_dirty = self.dirty
+        _fst = getattr(self, '_frame_state', None); orig_frame_w = _fst['w'] if _fst else None
         self.canvas.erase_preview = self.canvas.mode=='erase_pen'; self.canvas.update()
         if self.canvas.erase_preview:
             # 盤面中央の丸がダイアログに隠れないよう、左上へ寄せる
@@ -1127,7 +1153,10 @@ class Main(QMainWindow):
         def apply_w(v):
             self.canvas.pen_w = v; self.refresh_cursor()
             if getattr(self, '_frame_state', None):
-                self._frame_state['w'] = v; self._frame_redraw(); return
+                self._frame_state['w'] = v; self._frame_border_on = v > 0; self._frame_toggle_refresh()
+                if getattr(self, '_frame_pending', None): self.canvas.update()
+                else: self._frame_redraw()
+                return
             if self.canvas.mode in ('erase_pen','erase_part'): self.canvas.update(); return
             c = self.canvas
             if c.last_draw and c.pix and c.last_draw[0].size() == c.pix.size():
@@ -1144,6 +1173,10 @@ class Main(QMainWindow):
         self.canvas.erase_preview=False; self.canvas.update()
         if not accepted:
             apply_w(orig_w); self.dirty = orig_dirty
+            if orig_frame_w is not None and getattr(self, '_frame_state', None):
+                self._frame_state['w'] = orig_frame_w; self._frame_border_on = orig_frame_w > 0; self._frame_toggle_refresh()
+                if getattr(self, '_frame_pending', None): self.canvas.update()
+                else: self._frame_redraw()
     def fit_zoom(self):
         c = self.canvas
         if c.pix and c.width() > 0:
@@ -1258,7 +1291,10 @@ class Main(QMainWindow):
         if c.isValid():
             cv = self.canvas; cv.pen_color = c
             if getattr(self, '_frame_state', None):
-                self._frame_state['color'] = QColor(c); self._frame_redraw(); return
+                self._frame_state['color'] = QColor(c)
+                if getattr(self, '_frame_pending', None): self.canvas.update()
+                else: self._frame_redraw()
+                return
             fc = QColor(c); fc.setAlpha(255); cv.fill_color = fc
             ld = cv.last_draw
             if ld:
@@ -1310,40 +1346,77 @@ class Main(QMainWindow):
         self.canvas.set_pix(self._frame_render(st))
         self.canvas.base_pix = QPixmap(self.canvas.pix)
         self.dirty = True
+    def _frame_toggle_refresh(self):
+        btn = getattr(self, '_frame_toggle_btn', None)
+        if btn is not None:
+            btn.setText('枠線 ON  ○━━●' if getattr(self, '_frame_border_on', True) else '枠線 OFF  ●━━○')
+    def _frame_cancel(self):
+        # 確定前のフォトフレーム選択を取り消す（画像自体はまだ変えていない）
+        if getattr(self, '_frame_pending', None):
+            self._frame_pending = None; self._frame_state = None
+            c = self.canvas
+            if c.mode == 'crop': c.mode = None
+            c.crop_rect = None; c._crop_drag = None; c._crop_move = None; c.start = None; c.cur = None
+            c.update(); self.refresh_cursor()
+        else:
+            self._frame_state = None
     def _photo_frame(self, kind):
         pix = self.canvas.pix
         if self.video.isVisible() or not pix or pix.isNull():
             self.statusBar().showMessage('先に画像を開いてください'); return
-        w, h = pix.width(), pix.height()
-        if kind == '43':
-            if w * 3 > h * 4: w = int(h * 4 / 3)
-            else: h = int(w * 3 / 4)
+        if self.canvas.pending_text:
+            self.statusBar().showMessage('文字を確定するか、調整画面の「やめる」を押してください'); return
+        asp = 4 / 3 if kind == '43' else 1.0
+        c = self.canvas
+        prev = c.crop_rect if getattr(self, '_frame_pending', None) else None
+        c.move_mode = False; c._move_from = None; c.crop_aspect = asp; c.mode = 'crop'
+        if prev is not None and prev.width() >= 10:
+            # 種類を変えても、調整した中心と大きさをできるだけ保つ
+            w = prev.width(); h = int(round(w / asp))
+            if h > pix.height(): h = pix.height(); w = int(round(h * asp))
+            if w > pix.width(): w = pix.width(); h = int(round(w / asp))
+            cx, cy = prev.center().x(), prev.center().y()
+            left = max(0, min(cx - w // 2, pix.width() - w)); top = max(0, min(cy - h // 2, pix.height() - h))
+            c.crop_rect = QRect(left, top, w, h)
         else:
-            w = h = min(w, h)
-        src = pix.copy((pix.width() - w) // 2, (pix.height() - h) // 2, w, h)
-        st = {'kind': kind, 'src': src, 'orig': QPixmap(pix), 'rect': [(pix.width()-w)//2,(pix.height()-h)//2,w,h], 'w': max(2, self.canvas.pen_w), 'color': QColor(self.canvas.pen_color)}
-        self.canvas.drawn_shapes = []
-        self.set_image_pix(self._frame_render(st))  # 戻すで元の画像へ戻せる
-        self.canvas.base_pix = QPixmap(self.canvas.pix)
-        self._frame_state = st
-        self.canvas.mode = None; self.refresh_cursor()
-        # 図形と同じく、描画設定で太さ・色をその場で変えられる（OKで確定）
+            c.crop_rect = c.crop_initial()
+        c.start = c.crop_rect.topLeft(); c.cur = c.crop_rect.bottomRight()
+        st = getattr(self, '_frame_state', None)
+        if not (st and getattr(self, '_frame_pending', None)):
+            st = {'kind': kind, 'src': None,
+                  'w': max(2, c.pen_w) if getattr(self, '_frame_border_on', True) else 0,
+                  'color': QColor(c.pen_color)}
+        st['kind'] = kind
+        self._frame_state = st; self._frame_pending = kind
+        self._frame_toggle_refresh(); self.refresh_cursor(); c.update()
         if hasattr(self, 'pkg'):
             self.pkg_style.setEnabled(False); self.pkg_width.setEnabled(True)
             self.pkg_color.setEnabled(True); self.pkg_angle.setEnabled(False)
             self.pkg_alpha.setEnabled(False); self.pkg_wave.setEnabled(False)
             self.pkg_move_btn.setEnabled(False); self.pkg.show()
-        self.statusBar().showMessage('フォトフレームを付けました。描画設定の太さ・色で縁を調整し、OKで確定してください')
-    def _frame_adjust(self,dx,dy,scale):
-        st=getattr(self,'_frame_state',None)
-        if not st: return
-        x,y,w,h=st['rect']; w=int(w*scale); h=int(h*scale)
-        if st['kind']=='43': h=int(w*3/4)
-        x=max(0,min(st['orig'].width()-w,x+dx)); y=max(0,min(st['orig'].height()-h,y+dy))
-        st['rect']=[x,y,w,h]; st['src']=st['orig'].copy(x,y,w,h); self._frame_redraw()
-    def _frame_border(self,on):
-        if getattr(self,'_frame_state',None):
-            self._frame_state['w']=max(2,self.canvas.pen_w) if on else 0; self._frame_redraw()
+        self.statusBar().showMessage('辺や角をドラッグでサイズ変更、内側をドラッグで移動。描画設定の太さ・色と枠線ON/OFFを調整し、OKかダブルクリックで確定、Escで取消')
+    def _frame_confirm(self):
+        c = self.canvas; st = getattr(self, '_frame_state', None)
+        if not (getattr(self, '_frame_pending', None) and st and c.pix and c.crop_rect):
+            return
+        r = c.crop_rect.intersected(c.pix.rect())
+        if r.width() < 10 or r.height() < 10:
+            self.statusBar().showMessage('枠が小さすぎます。もう少し大きくしてください'); return
+        st = dict(st); st['src'] = c.pix.copy(r)
+        self._frame_pending = None
+        c.drawn_shapes = []
+        self.set_image_pix(self._frame_render(st))  # 戻すで元の画像へ戻せる
+        c.base_pix = QPixmap(c.pix)
+        self._frame_state = st; self._frame_toggle_refresh()
+        self.refresh_cursor()
+        self.statusBar().showMessage('フォトフレームを確定しました。枠線は太さ・色・ON/OFFでまだ調整でき、OKで終了します')
+    def _frame_border(self, on):
+        self._frame_border_on = bool(on); self._frame_toggle_refresh()
+        st = getattr(self, '_frame_state', None)
+        if st:
+            st['w'] = max(2, self.canvas.pen_w) if on else 0
+            if getattr(self, '_frame_pending', None): self.canvas.update()
+            else: self._frame_redraw()
     def _print(self):
         if self.video.isVisible() or not self.canvas.pix or self.canvas.pix.isNull():
             self.statusBar().showMessage('印刷できる画像がありません'); return
@@ -1538,6 +1611,7 @@ class Main(QMainWindow):
         if self.files and 0 <= self.idx + d < len(self.files) and self.confirm_discard():
             self.idx += d; self.show_file(self.files[self.idx])
     def set_image_pix(self, pix, keep_last=False, keep_fill=False):
+        self._frame_pending = None
         self.canvas.move_mode = False; self.canvas._move_from = None  # 読み込み後の描画・貼り付け・回転・切り取り・消去で移動を解除
         if not keep_last: self.canvas.last_draw = None
         if not keep_fill: self.canvas.last_fill = None  # 古い塗りを透過率で蘇らせない
@@ -1587,7 +1661,9 @@ class Main(QMainWindow):
     def undo(self):
         if self.undo_stack:
             pix, was_dirty, base_pix = self.undo_stack.pop()
-            self._frame_state = None
+            self._frame_pending = None; self._frame_state = None
+            self.canvas.crop_rect = None; self.canvas._crop_drag = None; self.canvas._crop_move = None
+            if self.canvas.mode == 'crop': self.canvas.mode = None; self.canvas.start = None; self.canvas.cur = None
             self.canvas.last_draw = None; self.canvas.last_fill = None; self.canvas.drawn_shapes = []
             self.canvas.move_mode = False; self.canvas._move_from = None
             self.canvas.base_pix = QPixmap(base_pix) if base_pix else None  # 元画像も一緒に復元（消去が効く状態に戻す）
@@ -1603,6 +1679,8 @@ class Main(QMainWindow):
             self.set_image_pix(self.canvas.pix.transformed(QTransform().rotate(90), Qt.TransformationMode.SmoothTransformation))  # 戻す用に回転前の元画像を積んでから差し替える
             if rotated_base is not None: self.canvas.base_pix=rotated_base
     def save(self):
+        if getattr(self, '_frame_pending', None):
+            self.statusBar().showMessage('フォトフレームをOKかダブルクリックで確定してから保存してください'); return
         if getattr(self, '_doc_src', None):
             QMessageBox.information(self, '保存', '文書・書庫の中身は元のファイルへ上書き保存できません。「名前を付けて保存」でPNGかJPEGとして保存してください。元のファイルは変更されません。')
             self.save_as(); return
@@ -1616,6 +1694,8 @@ class Main(QMainWindow):
                 QMessageBox.warning(self, 'エラー',
                     'この形式では上書き保存できませんでした。「名前を付けて保存」でPNGかJPEGを選んでください。')
     def save_as(self):
+        if getattr(self, '_frame_pending', None):
+            self.statusBar().showMessage('フォトフレームをOKかダブルクリックで確定してから保存してください'); return
         if not self.canvas.pix: return
         path, _ = QFileDialog.getSaveFileName(self, '名前を付けて保存', '', 'PNG (*.png);;JPEG (*.jpg)')
         if path:
@@ -1827,9 +1907,11 @@ class Main(QMainWindow):
         self.statusBar().showMessage('貼り付けました。保存は「名前を付けて保存」からどうぞ')
     def keyPressEvent(self, e):
         if e.key() == Qt.Key.Key_Escape and self.canvas.mode == 'crop':
+            was_frame = bool(getattr(self, '_frame_pending', None))
+            self._frame_cancel()
             self.canvas.crop_rect = None; self.canvas.mode = None
             self.canvas.start = None; self.canvas.cur = None; self.canvas._crop_drag = None; self.canvas._crop_move = None
-            self.canvas.update(); self.refresh_cursor(); self.statusBar().showMessage('切り取りをやめました')
+            self.canvas.update(); self.refresh_cursor(); self.statusBar().showMessage('フォトフレームをやめました' if was_frame else '切り取りをやめました')
         elif e.modifiers() & Qt.KeyboardModifier.ControlModifier and e.key() == Qt.Key.Key_Z: self.undo()
         elif e.modifiers() & Qt.KeyboardModifier.ControlModifier and e.key() == Qt.Key.Key_V: self.paste_clipboard()
         elif e.key() == Qt.Key.Key_Left: self.move(-1)

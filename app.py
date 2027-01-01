@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.117'
+VERSION = '0.1.118'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -868,14 +868,14 @@ class Main(QMainWindow):
             head.clicked.connect(lambda: (body.setVisible(not body.isVisible()), head.setText(('▼ ' if body.isVisible() else '▶ ')+name)))
             bl.addWidget(head); bl.addWidget(body); bl.addStretch(1); dl.addWidget(box)
         group('線', [('╱ 直線',lambda:self.set_mode('line')),('⋀⋁ 折れ線',lambda:self.set_mode('polyline')),('〜 曲線',lambda:self.set_mode('curve')),('↗ 片矢印',lambda:self.set_mode('arrow')),('↔ 両矢印',lambda:self.set_mode('darrow')),('✎ フリーハンド',lambda:self.set_mode('freehand'))])
-        group('図形', [('円',lambda:self.set_mode('ellipse')),('三角',lambda:self.set_mode('triangle')),('四角',lambda:self.set_mode('rect')),('五角',lambda:self.set_mode('pentagon')),('星',lambda:self.set_mode('star')),('吹き出し',lambda:self.set_mode('balloon')),('ハート',lambda:self.set_mode('heart'))])
+        group('図形', [('円形',lambda:self.set_mode('ellipse')),('三角',lambda:self.set_mode('triangle')),('四角',lambda:self.set_mode('rect')),('五角',lambda:self.set_mode('pentagon')),('星',lambda:self.set_mode('star')),('吹き出し',lambda:self.set_mode('balloon')),('ハート',lambda:self.set_mode('heart'))])
         group('塗りつぶし', [('枠線内塗りつぶし',lambda:self.set_mode('fill')),('枠線ごと塗りつぶし',lambda:self.set_mode('fill_all'))])
         group('文字', [('文字入力',lambda:self.set_mode('text'))])
-        group('フォトフレーム', [('4:3',lambda:self._photo_frame('43')),('円形',lambda:self._photo_frame('circle')),('ハート',lambda:self._photo_frame('heart')),('フチなし',lambda:self._frame_border(False)),('フチあり',lambda:self._frame_border(True))])
+        group('フォトフレーム', [('4:3',lambda:self._photo_frame('43')),('○ 円形',lambda:self._photo_frame('circle')),('ハート',lambda:self._photo_frame('heart')),('フチ ON/OFF',lambda:self._frame_border(not (getattr(self,'_frame_state',None) and self._frame_state['w']>0)))])
         group('消去', [('パーツ',lambda:self.set_mode('erase_part')),('全パーツ',lambda:self.erase_all()),('修正ペン',lambda:self.set_mode('erase_pen'))])
         self._shape_btns = {}
         for label,b in self._menu_btns:
-            if label in ('円','三角','四角','五角','星','吹き出し','ハート'):
+            if label in ('円形','三角','四角','五角','星','吹き出し','ハート'):
                 self._shape_btns[label] = b
                 b.setIcon(self.shape_icon(label, self.palette().color(QPalette.ColorRole.WindowText))); b.setIconSize(QSize(18,18))
         self._shape_icon_sel = ''
@@ -939,7 +939,7 @@ class Main(QMainWindow):
         # （通常はテーマの文字色、選択中は水色ハイライトの上で読める黒）。
         pm=QPixmap(36,36); pm.fill(Qt.GlobalColor.transparent); pp=QPainter(pm); pp.setRenderHint(QPainter.RenderHint.Antialiasing)
         pp.setPen(QPen(color,2.5)); pp.setBrush(Qt.BrushStyle.NoBrush)
-        if label=='円': pp.drawEllipse(6,6,24,24)
+        if label=='円形': pp.drawEllipse(6,6,24,24)
         elif label=='三角': pp.drawPolygon(QPolygon([QPoint(18,5),QPoint(32,30),QPoint(4,30)]))
         elif label=='四角': pp.drawRect(6,6,24,24)
         elif label=='五角': pp.drawPolygon(QPolygon([QPoint(int(18+14*math.cos(-math.pi/2+i*2*math.pi/5)),int(18+14*math.sin(-math.pi/2+i*2*math.pi/5))) for i in range(5)]))
@@ -950,7 +950,7 @@ class Main(QMainWindow):
         pp.end(); return QIcon(pm)
     def refresh_cursor(self):
         c = self.canvas
-        labels={'line':'直線','polyline':'折れ線','curve':'曲線','arrow':'片矢印','darrow':'両矢印','freehand':'フリーハンド','ellipse':'円','triangle':'三角','rect':'四角','pentagon':'五角','star':'星','balloon':'吹き出し','heart':'ハート','fill':'枠線内塗りつぶし','fill_all':'枠線ごと塗りつぶし','text':'文字入力','erase_part':'パーツ','erase_pen':'修正ペン'}
+        labels={'line':'直線','polyline':'折れ線','curve':'曲線','arrow':'片矢印','darrow':'両矢印','freehand':'フリーハンド','ellipse':'円形','triangle':'三角','rect':'四角','pentagon':'五角','star':'星','balloon':'吹き出し','heart':'ハート','fill':'枠線内塗りつぶし','fill_all':'枠線ごと塗りつぶし','text':'文字入力','erase_part':'パーツ','erase_pen':'修正ペン'}
         for label,b in getattr(self,'_menu_btns',[]):
             sel = labels.get(c.mode) and label.endswith(labels[c.mode]) and not (c.mode=='erase_part' and label=='全パーツ')
             b.setStyleSheet('text-align:left;border:none;background:#add8e6;color:#000' if sel else 'text-align:left;border:none')
@@ -1029,7 +1029,7 @@ class Main(QMainWindow):
             return
         self.canvas.mode = None if self.canvas.mode == m and not was_move else m  # 移動中に同じ道具を押したら、解除してそのまま新しく描ける
         self.refresh_cursor()
-        names = {'line':'直線','polyline':'折れ線','curve':'曲線','arrow':'片矢印','darrow':'両矢印','freehand':'フリーハンド','ellipse':'円','triangle':'三角','rect':'四角','pentagon':'五角','star':'星','balloon':'吹き出し','heart':'ハート','fill':'枠線内塗りつぶし','fill_all':'枠線ごと塗りつぶし','crop':'切り取り','text':'文字','erase_part':'パーツ','erase_pen':'修正ペン'}
+        names = {'line':'直線','polyline':'折れ線','curve':'曲線','arrow':'片矢印','darrow':'両矢印','freehand':'フリーハンド','ellipse':'円形','triangle':'三角','rect':'四角','pentagon':'五角','star':'星','balloon':'吹き出し','heart':'ハート','fill':'枠線内塗りつぶし','fill_all':'枠線ごと塗りつぶし','crop':'切り取り','text':'文字','erase_part':'パーツ','erase_pen':'修正ペン'}
         self.statusBar().showMessage(f'モード: {names.get(self.canvas.mode, "なし")}')
         if hasattr(self, 'pkg'):
             m = self.canvas.mode

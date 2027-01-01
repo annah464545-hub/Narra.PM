@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.119'
+VERSION = '0.1.120'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -871,7 +871,7 @@ class Main(QMainWindow):
         group('図形', [('円形',lambda:self.set_mode('ellipse')),('三角',lambda:self.set_mode('triangle')),('四角',lambda:self.set_mode('rect')),('五角',lambda:self.set_mode('pentagon')),('星',lambda:self.set_mode('star')),('吹き出し',lambda:self.set_mode('balloon')),('ハート',lambda:self.set_mode('heart'))])
         group('塗りつぶし', [('枠線内塗りつぶし',lambda:self.set_mode('fill')),('枠線ごと塗りつぶし',lambda:self.set_mode('fill_all'))])
         group('文字', [('文字入力',lambda:self.set_mode('text'))])
-        group('フォトフレーム', [('4:3',lambda:self._photo_frame('43')),('円形',lambda:self._photo_frame('circle')),('ハート',lambda:self._photo_frame('heart')),('枠線  ●━━○',lambda:self._frame_border(not (getattr(self,'_frame_state',None) and self._frame_state['w']>0)))])
+        group('フォトフレーム', [('4:3',lambda:self._photo_frame('43')),('円形',lambda:self._photo_frame('circle')),('ハート',lambda:self._photo_frame('heart')),('枠線  ●━━○',lambda:self._frame_border(not (getattr(self,'_frame_state',None) and self._frame_state['w']>0))),('大きく',lambda:self._frame_adjust(0,0,1.1)),('小さく',lambda:self._frame_adjust(0,0,0.9)),('←',lambda:self._frame_adjust(-20,0,1)),('→',lambda:self._frame_adjust(20,0,1)),('↑',lambda:self._frame_adjust(0,-20,1)),('↓',lambda:self._frame_adjust(0,20,1))])
         group('消去', [('パーツ',lambda:self.set_mode('erase_part')),('全パーツ',lambda:self.erase_all()),('修正ペン',lambda:self.set_mode('erase_pen'))])
         self._shape_btns = {}
         for label,b in self._menu_btns:
@@ -1321,7 +1321,7 @@ class Main(QMainWindow):
         else:
             w = h = min(w, h)
         src = pix.copy((pix.width() - w) // 2, (pix.height() - h) // 2, w, h)
-        st = {'kind': kind, 'src': src, 'w': max(2, self.canvas.pen_w), 'color': QColor(self.canvas.pen_color)}
+        st = {'kind': kind, 'src': src, 'orig': QPixmap(pix), 'rect': [(pix.width()-w)//2,(pix.height()-h)//2,w,h], 'w': max(2, self.canvas.pen_w), 'color': QColor(self.canvas.pen_color)}
         self.canvas.drawn_shapes = []
         self.set_image_pix(self._frame_render(st))  # 戻すで元の画像へ戻せる
         self.canvas.base_pix = QPixmap(self.canvas.pix)
@@ -1334,6 +1334,13 @@ class Main(QMainWindow):
             self.pkg_alpha.setEnabled(False); self.pkg_wave.setEnabled(False)
             self.pkg_move_btn.setEnabled(False); self.pkg.show()
         self.statusBar().showMessage('フォトフレームを付けました。描画設定の太さ・色で縁を調整し、OKで確定してください')
+    def _frame_adjust(self,dx,dy,scale):
+        st=getattr(self,'_frame_state',None)
+        if not st: return
+        x,y,w,h=st['rect']; w=int(w*scale); h=int(h*scale)
+        if st['kind']=='43': h=int(w*3/4)
+        x=max(0,min(st['orig'].width()-w,x+dx)); y=max(0,min(st['orig'].height()-h,y+dy))
+        st['rect']=[x,y,w,h]; st['src']=st['orig'].copy(x,y,w,h); self._frame_redraw()
     def _frame_border(self,on):
         if getattr(self,'_frame_state',None):
             self._frame_state['w']=max(2,self.canvas.pen_w) if on else 0; self._frame_redraw()

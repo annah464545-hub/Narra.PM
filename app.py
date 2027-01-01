@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.121'
+VERSION = '0.1.123'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -892,10 +892,12 @@ class Main(QMainWindow):
         group('文字', [('文字入力',lambda:self.set_mode('text'))])
         group('フォトフレーム', [('4:3',lambda:self._photo_frame('43')),('円形',lambda:self._photo_frame('circle')),('ハート',lambda:self._photo_frame('heart')),('枠線 ON  ○━━●',lambda:self._frame_border(not getattr(self,'_frame_border_on',True)))])
         group('消去', [('パーツ',lambda:self.set_mode('erase_part')),('全パーツ',lambda:self.erase_all()),('修正ペン',lambda:self.set_mode('erase_pen'))])
-        self._shape_btns = {}; self._frame_toggle_btn = None
+        self._shape_btns = {}; self._frame_toggle_btn = None; self._frame_circle_btn = None
         for label,b,grp in self._menu_btns:
             if grp == 'フォトフレーム' and label.startswith('枠線'):
                 self._frame_toggle_btn = b
+            if grp == 'フォトフレーム' and label == '円形':
+                self._frame_circle_btn = b
             if label in ('円形','三角','四角','五角','星','吹き出し','ハート') and (grp == '図形' or (grp == 'フォトフレーム' and label == '円形')):
                 if grp == '図形': self._shape_btns[label] = b
                 b.setIcon(self.shape_icon(label, self.palette().color(QPalette.ColorRole.WindowText))); b.setIconSize(QSize(18,18))
@@ -952,6 +954,9 @@ class Main(QMainWindow):
             if path.suffix.lower() in IMG | VID | ARC | {'.lnk','.pdf','.docx','.xlsx'}:
                 self.load(path); break
     def confirm_discard(self):
+        if getattr(self, '_frame_pending', None):
+            r = QMessageBox.question(self, 'フォトフレーム未確定', 'フォトフレームの調整が確定されていません。破棄して移動しますか？')
+            return r == QMessageBox.StandardButton.Yes
         if not self.dirty: return True
         r = QMessageBox.question(self, '未保存の編集', '編集が保存されていません。破棄して移動しますか？')
         return r == QMessageBox.StandardButton.Yes
@@ -973,8 +978,9 @@ class Main(QMainWindow):
         c = self.canvas
         labels={'line':'直線','polyline':'折れ線','curve':'曲線','arrow':'片矢印','darrow':'両矢印','freehand':'フリーハンド','ellipse':'円形','triangle':'三角','rect':'四角','pentagon':'五角','star':'星','balloon':'吹き出し','heart':'ハート','fill':'枠線内塗りつぶし','fill_all':'枠線ごと塗りつぶし','text':'文字入力','erase_part':'パーツ','erase_pen':'修正ペン'}
         groups={'line':'線','polyline':'線','curve':'線','arrow':'線','darrow':'線','freehand':'線','ellipse':'図形','triangle':'図形','rect':'図形','pentagon':'図形','star':'図形','balloon':'図形','heart':'図形','fill':'塗りつぶし','fill_all':'塗りつぶし','text':'文字','erase_part':'消去','erase_pen':'消去'}
+        _frame_sel = {'43':'4:3','circle':'円形','heart':'ハート'}.get(getattr(self,'_frame_pending',None))
         for label,b,grp in getattr(self,'_menu_btns',[]):
-            sel = labels.get(c.mode) and grp == groups.get(c.mode) and label.endswith(labels[c.mode]) and not (c.mode=='erase_part' and label=='全パーツ')
+            sel = (grp == 'フォトフレーム' and label == _frame_sel) or (labels.get(c.mode) and grp == groups.get(c.mode) and label.endswith(labels[c.mode]) and not (c.mode=='erase_part' and label=='全パーツ'))
             b.setStyleSheet('text-align:left;border:none;background:#add8e6;color:#000' if sel else 'text-align:left;border:none')
         # 選択中の図形アイコンだけ黒に描き直す（白い線画は水色ハイライトに埋もれる）。
         sel_shape = labels.get(c.mode) if labels.get(c.mode) in getattr(self,'_shape_btns',{}) else None
@@ -982,6 +988,9 @@ class Main(QMainWindow):
             self._shape_icon_sel = sel_shape
             for label,b in getattr(self,'_shape_btns',{}).items():
                 b.setIcon(self.shape_icon(label, QColor('#000000') if label==sel_shape else self.palette().color(QPalette.ColorRole.WindowText)))
+        if _frame_sel != getattr(self,'_frame_icon_sel','') and getattr(self,'_frame_circle_btn',None) is not None:
+            self._frame_icon_sel = _frame_sel
+            self._frame_circle_btn.setIcon(self.shape_icon('円形', QColor('#000000') if _frame_sel=='円形' else self.palette().color(QPalette.ColorRole.WindowText)))
         if c.mode == 'erase_pen':
             d=max(4,min(1024,round(c.pen_w*4*c.zoom))); pm=QPixmap(d+2,d+2); pm.fill(Qt.GlobalColor.transparent)
             pp=QPainter(pm); pp.setPen(QPen(QColor('#000000'),2)); pp.drawEllipse(1,1,d,d); pp.setPen(QPen(QColor('#ffffff'),1)); pp.drawEllipse(2,2,d-2,d-2); pp.end()
@@ -1320,10 +1329,10 @@ class Main(QMainWindow):
         elif kind == 'heart':
             cx, ww, hh = w / 2, x1 - x0, y1 - y0
             path.moveTo(cx, y0 + hh * 0.95)
-            path.cubicTo(x0, y0 + hh * 0.55, x0 + ww * 0.05, y0, x0 + ww * 0.3, y0)
+            path.cubicTo(x0, y0 + hh * 0.55, x0 - ww * 0.05, y0, x0 + ww * 0.3, y0)
             path.cubicTo(x0 + ww * 0.45, y0, cx, y0 + hh * 0.18, cx, y0 + hh * 0.3)
             path.cubicTo(cx, y0 + hh * 0.18, x0 + ww * 0.55, y0, x0 + ww * 0.7, y0)
-            path.cubicTo(x0 + ww * 0.95, y0, x1, y0 + hh * 0.55, cx, y0 + hh * 0.95)
+            path.cubicTo(x0 + ww * 1.05, y0, x1, y0 + hh * 0.55, cx, y0 + hh * 0.95)
             path.closeSubpath()
         else:
             path.addRect(x0, y0, x1 - x0, y1 - y0)
@@ -1342,7 +1351,7 @@ class Main(QMainWindow):
         qp.end(); return out
     def _frame_redraw(self):
         st = getattr(self, '_frame_state', None)
-        if not st: return
+        if not st or not st.get('src'): return
         self.canvas.set_pix(self._frame_render(st))
         self.canvas.base_pix = QPixmap(self.canvas.pix)
         self.dirty = True
@@ -1398,6 +1407,8 @@ class Main(QMainWindow):
     def _frame_confirm(self):
         c = self.canvas; st = getattr(self, '_frame_state', None)
         if not (getattr(self, '_frame_pending', None) and st and c.pix and c.crop_rect):
+            if getattr(self, '_frame_pending', None):
+                self._frame_pending = None; self._frame_state = None; self.refresh_cursor()
             return
         r = c.crop_rect.intersected(c.pix.rect())
         if r.width() < 10 or r.height() < 10:
@@ -1418,6 +1429,8 @@ class Main(QMainWindow):
             if getattr(self, '_frame_pending', None): self.canvas.update()
             else: self._frame_redraw()
     def _print(self):
+        if getattr(self, '_frame_pending', None):
+            self.statusBar().showMessage('フォトフレームをOKかダブルクリックで確定してから印刷してください'); return
         if self.video.isVisible() or not self.canvas.pix or self.canvas.pix.isNull():
             self.statusBar().showMessage('印刷できる画像がありません'); return
         from PyQt6.QtPrintSupport import QPrinter, QPrintDialog
@@ -1431,6 +1444,8 @@ class Main(QMainWindow):
                           rect.y() + (rect.height() - scaled.height()) // 2, scaled)
             qp.end()
     def _to_pdf(self):
+        if getattr(self, '_frame_pending', None):
+            self.statusBar().showMessage('フォトフレームをOKかダブルクリックで確定してからPDF化してください'); return
         if self.video.isVisible() or not self.canvas.pix or self.canvas.pix.isNull():
             self.statusBar().showMessage('PDF化できる画像がありません'); return
         from PyQt6.QtGui import QPdfWriter, QPageSize
@@ -1568,6 +1583,7 @@ class Main(QMainWindow):
         self.idx = self.files.index(path) if path in self.files else -1
         self.show_file(path)
     def show_file(self, path):
+        self._frame_pending = None; self._frame_state = None
         if self.canvas.pending_text:
             self.canvas.cancel_text()
             if getattr(self, '_text_ctl', None): self._text_ctl.accept()
@@ -1611,7 +1627,7 @@ class Main(QMainWindow):
         if self.files and 0 <= self.idx + d < len(self.files) and self.confirm_discard():
             self.idx += d; self.show_file(self.files[self.idx])
     def set_image_pix(self, pix, keep_last=False, keep_fill=False):
-        self._frame_pending = None
+        self._frame_pending = None; self._frame_state = None
         self.canvas.move_mode = False; self.canvas._move_from = None  # 読み込み後の描画・貼り付け・回転・切り取り・消去で移動を解除
         if not keep_last: self.canvas.last_draw = None
         if not keep_fill: self.canvas.last_fill = None  # 古い塗りを透過率で蘇らせない
@@ -1630,6 +1646,8 @@ class Main(QMainWindow):
         else:
             self.statusBar().showMessage('この画像では消去できません（元画像がありません）')
     def copy_image(self):
+        if getattr(self, '_frame_pending', None):
+            self.statusBar().showMessage('フォトフレームをOKかダブルクリックで確定してからコピーしてください'); return
         # 動画表示中は前の画像が残っているので、コピーせず知らせる
         if self.video.isVisible() or not self.canvas.pix or self.canvas.pix.isNull():
             self.statusBar().showMessage('コピーできる画像がありません'); return
@@ -1655,7 +1673,7 @@ class Main(QMainWindow):
         if self.files:
             self.idx = min(self.idx, len(self.files)-1); self.show_file(self.files[self.idx])
         else:
-            self.current = None; self.video.hide(); self.seek.hide(); self.vol_row.hide(); self.canvas.show()
+            self.current = None; self._frame_pending = None; self._frame_state = None; self.video.hide(); self.seek.hide(); self.vol_row.hide(); self.canvas.show()
             self.canvas.set_pix(QPixmap()); self.canvas.base_pix=None; self.canvas.move_mode=False; self.canvas._move_from=None; self.setWindowTitle(f'Narra.Photo&Movie v{VERSION}')
         self.statusBar().showMessage('ゴミ箱へ移しました')
     def undo(self):
@@ -1899,7 +1917,7 @@ class Main(QMainWindow):
             if getattr(self, '_text_ctl', None): self._text_ctl.accept()
         self.player.stop(); self.canvas.show(); self.video.hide(); self.seek.hide(); self.vol_row.hide()
         self.current = None; self.files = []; self.idx = -1; self.undo_stack = []
-        self._doc_pages = None; self._doc_src = None; self._frame_state = None
+        self._doc_pages = None; self._doc_src = None; self._frame_pending = None; self._frame_state = None
         self.canvas.mode = None; self.canvas.crop_rect = None; self.canvas.start = None; self.canvas.cur = None; self.canvas.zoom = 1.0; self.canvas.pan = QPoint(0, 0); self.canvas.last_draw = None; self.canvas.last_fill = None; self.canvas.move_mode = False; self.canvas._move_from = None; self.canvas.drawn_shapes = []
         self.zoom_spin.blockSignals(True); self.zoom_spin.setValue(100); self.zoom_spin.blockSignals(False)
         self.canvas.set_pix(QPixmap.fromImage(img)); self.canvas.base_pix=QPixmap.fromImage(img); self.dirty = True; self.fit_zoom(); self.refresh_cursor()

@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.118'
+VERSION = '0.1.119'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -871,7 +871,7 @@ class Main(QMainWindow):
         group('図形', [('円形',lambda:self.set_mode('ellipse')),('三角',lambda:self.set_mode('triangle')),('四角',lambda:self.set_mode('rect')),('五角',lambda:self.set_mode('pentagon')),('星',lambda:self.set_mode('star')),('吹き出し',lambda:self.set_mode('balloon')),('ハート',lambda:self.set_mode('heart'))])
         group('塗りつぶし', [('枠線内塗りつぶし',lambda:self.set_mode('fill')),('枠線ごと塗りつぶし',lambda:self.set_mode('fill_all'))])
         group('文字', [('文字入力',lambda:self.set_mode('text'))])
-        group('フォトフレーム', [('4:3',lambda:self._photo_frame('43')),('○ 円形',lambda:self._photo_frame('circle')),('ハート',lambda:self._photo_frame('heart')),('フチ ON/OFF',lambda:self._frame_border(not (getattr(self,'_frame_state',None) and self._frame_state['w']>0)))])
+        group('フォトフレーム', [('4:3',lambda:self._photo_frame('43')),('円形',lambda:self._photo_frame('circle')),('ハート',lambda:self._photo_frame('heart')),('枠線  ●━━○',lambda:self._frame_border(not (getattr(self,'_frame_state',None) and self._frame_state['w']>0)))])
         group('消去', [('パーツ',lambda:self.set_mode('erase_part')),('全パーツ',lambda:self.erase_all()),('修正ペン',lambda:self.set_mode('erase_pen'))])
         self._shape_btns = {}
         for label,b in self._menu_btns:

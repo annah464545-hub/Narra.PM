@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.138'
+VERSION = '0.1.139'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -405,7 +405,7 @@ class Canvas(QLabel):
             w,h,bpl=bimg.width(),bimg.height(),bimg.bytesPerLine()
             ptr=bimg.bits(); ptr.setsize(bimg.sizeInBytes()); data=bytes(ptr)
             if not (0<=pt.x()<w and 0<=pt.y()<h): return
-            def blocked(x,y): return data[y*bpl+x*4]>128
+            def blocked(x,y): return data[y*bpl+x*4]>128 or self.pix.toImage().pixelColor(x,y).alpha()<128
             if blocked(pt.x(),pt.y()): return
             seen=bytearray(w*h); stack=[(pt.x(),pt.y())]; runs=[]
             while stack:

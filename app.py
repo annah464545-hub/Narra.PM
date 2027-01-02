@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.124'
+VERSION = '0.1.125'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -738,11 +738,11 @@ class Canvas(QLabel):
                 p.drawPath(path)
             elif self.mode == 'heart':
                 path = QPainterPath(); x,y,w,h = r.x(),r.y(),r.width(),r.height()
-                path.moveTo(cx, y+h*0.95)
-                path.cubicTo(x-w*0.05, y+h*0.55, x-w*0.15, y, x+w*0.3, y)
+                path.moveTo(cx, y+h)
+                path.cubicTo(x-w*0.12, y+h*0.55, x-w*0.22, y, x+w*0.3, y)
                 path.cubicTo(x+w*0.45, y, cx, y+h*0.18, cx, y+h*0.3)
                 path.cubicTo(cx, y+h*0.18, x+w*0.55, y, x+w*0.7, y)
-                path.cubicTo(x+w*1.15, y, x+w*1.05, y+h*0.55, cx, y+h*0.95)
+                path.cubicTo(x+w*1.22, y, x+w*1.12, y+h*0.55, cx, y+h)
                 path.closeSubpath()
                 p.drawPath(path)
             else:
@@ -1336,11 +1336,11 @@ class Main(QMainWindow):
             path.addEllipse(x0, y0, x1 - x0, y1 - y0)
         elif kind == 'heart':
             cx, ww, hh = w / 2, x1 - x0, y1 - y0
-            path.moveTo(cx, y0 + hh * 0.95)
+            path.moveTo(cx, y0 + hh)
             path.cubicTo(x0 - ww * 0.05, y0 + hh * 0.55, x0 - ww * 0.15, y0, x0 + ww * 0.3, y0)
             path.cubicTo(x0 + ww * 0.45, y0, cx, y0 + hh * 0.18, cx, y0 + hh * 0.3)
             path.cubicTo(cx, y0 + hh * 0.18, x0 + ww * 0.55, y0, x0 + ww * 0.7, y0)
-            path.cubicTo(x0 + ww * 1.15, y0, x1 + ww * 0.05, y0 + hh * 0.55, cx, y0 + hh * 0.95)
+            path.cubicTo(x0 + ww * 1.15, y0, x1 + ww * 0.05, y0 + hh * 0.55, cx, y0 + hh)
             path.closeSubpath()
         else:
             path.addRect(x0, y0, x1 - x0, y1 - y0)

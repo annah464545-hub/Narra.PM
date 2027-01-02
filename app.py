@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.140'
+VERSION = '0.1.141'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -953,7 +953,7 @@ class Main(QMainWindow):
         self._shape_btns = {}; self._frame_toggle_btn = None; self._frame_circle_btn = None; self._frame_heart_btn = None
         for label,b,grp in self._menu_btns:
             if grp == 'フォトフレーム' and label.startswith('枠線'):
-                self._frame_toggle_btn = b
+                self._frame_toggle_btn = b; QTimer.singleShot(0,self._frame_toggle_refresh)
             if grp == 'フォトフレーム' and label == '円形':
                 self._frame_circle_btn = b
             if grp == 'フォトフレーム' and label == 'ハート':

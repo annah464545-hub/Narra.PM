@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.146'
+VERSION = '0.1.147'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -1422,7 +1422,7 @@ class Main(QMainWindow):
             pp.drawEllipse(78 if on else 10,10,52,52)
             pp.setPen(QColor(0,0,0) if on else QColor(255,255,255)); f=pp.font(); f.setBold(True); f.setPixelSize(30); pp.setFont(f)
             pp.drawText(QRect(8 if on else 66,4,62,64),Qt.AlignmentFlag.AlignCenter,'ON' if on else 'OFF'); pp.end()
-            btn.setIcon(QIcon(pm)); btn.setIconSize(QSize(36,18))
+            btn.setIcon(QIcon(pm)); btn.setIconSize(QSize(43,22))
     def _frame_cancel(self):
         # 確定前のフォトフレーム選択を取り消す（画像自体はまだ変えていない）
         if getattr(self, '_frame_pending', None):

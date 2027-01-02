@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.137'
+VERSION = '0.1.138'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -387,10 +387,17 @@ class Canvas(QLabel):
     def flood_fill(self, pt, with_border=False):
         # 描いた図形の内側は、元画像の図柄を拾わず図形の形そのもので塗る
         self.sync_drawn_shape()
-        if getattr(self,'drawn_shapes',None):
+        if getattr(self,'drawn_shapes',None) or (getattr(self,'base_pix',None) and self.base_pix.size()==self.pix.size()):
             # 描いた図形の線だけを境界にして塗る。元画像の線は拾わない。
             # ハートとハートの間など、図形の外側の囲まれた部分も塗れる。
             barrier=QPixmap(self.pix.size()); barrier.fill(QColor(0,0,0))
+            if getattr(self,'base_pix',None) and self.base_pix.size()==self.pix.size():
+                _ci=self.pix.toImage().convertToFormat(QImage.Format.Format_ARGB32); _bi=self.base_pix.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+                _bimg=QImage(self.pix.size(),QImage.Format.Format_ARGB32); _bimg.fill(QColor(0,0,0))
+                for _y in range(_ci.height()):
+                    for _x in range(_ci.width()):
+                        if _ci.pixel(_x,_y)!=_bi.pixel(_x,_y): _bimg.setPixel(_x,_y,0xffffffff)
+                barrier=QPixmap.fromImage(_bimg)
             for ld in self.drawn_shapes:
                 if ld[0].size()==self.pix.size():
                     barrier=self.render_draw(barrier,ld[1],ld[2],ld[3],ld[4],QColor(255,255,255),Qt.PenStyle.SolidLine,False,QColor(255,255,255),pen_w=ld[12] if len(ld)>12 else None)

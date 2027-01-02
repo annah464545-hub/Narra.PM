@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.139'
+VERSION = '0.1.140'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -1414,7 +1414,15 @@ class Main(QMainWindow):
     def _frame_toggle_refresh(self):
         btn = getattr(self, '_frame_toggle_btn', None)
         if btn is not None:
-            btn.setText('枠線 ON  ○━━●' if getattr(self, '_frame_border_on', True) else '枠線 OFF  ●━━○')
+            on=getattr(self,'_frame_border_on',True); btn.setText('枠線')
+            pm=QPixmap(144,72); pm.fill(Qt.GlobalColor.transparent); pp=QPainter(pm); pp.setRenderHint(QPainter.RenderHint.Antialiasing)
+            pp.setBrush(QColor(0,0,0) if on else QColor(255,255,255)); pp.setPen(QPen(QColor(0,0,0),6))
+            pp.drawRoundedRect(4,4,136,64,32,32)
+            pp.setBrush(QColor(255,255,255) if on else QColor(0,0,0)); pp.setPen(Qt.PenStyle.NoPen)
+            pp.drawEllipse(78 if on else 10,10,52,52)
+            pp.setPen(QColor(255,255,255) if on else QColor(0,0,0)); f=pp.font(); f.setBold(True); f.setPixelSize(30); pp.setFont(f)
+            pp.drawText(QRect(8 if on else 66,4,62,64),Qt.AlignmentFlag.AlignCenter,'ON' if on else 'OFF'); pp.end()
+            btn.setIcon(QIcon(pm)); btn.setIconSize(QSize(72,36))
     def _frame_cancel(self):
         # 確定前のフォトフレーム選択を取り消す（画像自体はまだ変えていない）
         if getattr(self, '_frame_pending', None):

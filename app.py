@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.148'
+VERSION = '0.1.149'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -847,7 +847,7 @@ class Canvas(QLabel):
                     else:
                         pen = QPen(QColor('#1953E3'), max(1.0, 2 / max(sx, 0.01)), Qt.PenStyle.DashLine)
                     p.setPen(pen)
-                    p.drawPath(self.win._frame_path(self.win._frame_pending, self.crop_rect.width(), self.crop_rect.height(), bw / 2 if bw > 0 else 0))
+                    if bw>0: p.drawPath(self.win._frame_path(self.win._frame_pending, self.crop_rect.width(), self.crop_rect.height(), bw / 2 if bw > 0 else 0))
                     p.restore()
                     p.setPen(QPen(QColor('#1953E3'), 1)); p.setBrush(QColor('#ffffff'))
                     for hx in (rr.left(), (rr.left() + rr.right()) // 2, rr.right()):

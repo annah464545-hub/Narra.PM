@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.136'
+VERSION = '0.1.137'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -387,6 +387,42 @@ class Canvas(QLabel):
     def flood_fill(self, pt, with_border=False):
         # 描いた図形の内側は、元画像の図柄を拾わず図形の形そのもので塗る
         self.sync_drawn_shape()
+        if getattr(self,'drawn_shapes',None):
+            # 描いた図形の線だけを境界にして塗る。元画像の線は拾わない。
+            # ハートとハートの間など、図形の外側の囲まれた部分も塗れる。
+            barrier=QPixmap(self.pix.size()); barrier.fill(QColor(0,0,0))
+            for ld in self.drawn_shapes:
+                if ld[0].size()==self.pix.size():
+                    barrier=self.render_draw(barrier,ld[1],ld[2],ld[3],ld[4],QColor(255,255,255),Qt.PenStyle.SolidLine,False,QColor(255,255,255),pen_w=ld[12] if len(ld)>12 else None)
+            bimg=barrier.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+            w,h,bpl=bimg.width(),bimg.height(),bimg.bytesPerLine()
+            ptr=bimg.bits(); ptr.setsize(bimg.sizeInBytes()); data=bytes(ptr)
+            if not (0<=pt.x()<w and 0<=pt.y()<h): return
+            def blocked(x,y): return data[y*bpl+x*4]>128
+            if blocked(pt.x(),pt.y()): return
+            seen=bytearray(w*h); stack=[(pt.x(),pt.y())]; runs=[]
+            while stack:
+                x,y=stack.pop()
+                if seen[y*w+x] or blocked(x,y): continue
+                x0=x
+                while x0>0 and not seen[y*w+x0-1] and not blocked(x0-1,y): x0-=1
+                x1=x
+                while x1<w-1 and not seen[y*w+x1+1] and not blocked(x1+1,y): x1+=1
+                seen[y*w+x0:y*w+x1+1]=b'\x01'*(x1-x0+1); runs.append((y,x0,x1))
+                for yy in (y-1,y+1):
+                    if 0<=yy<h:
+                        xx=x0
+                        while xx<=x1:
+                            if not seen[yy*w+xx] and not blocked(xx,yy): stack.append((xx,yy)); 
+                            xx+=1
+            fill=QColor(self.fill_color); fill.setAlpha(255); self.fill_color=QColor(fill)
+            base_pix=QPixmap(self.pix); img=base_pix.toImage().convertToFormat(QImage.Format.Format_ARGB32)
+            ptr=img.bits(); ptr.setsize(img.sizeInBytes()); buf=bytearray(ptr)
+            _blend_runs(buf,img.bytesPerLine(),runs,fill); ptr[:]=buf
+            self.last_fill=(base_pix,runs,QColor(fill))
+            self.win.set_image_pix(QPixmap.fromImage(img),keep_fill=True)
+            self.win.statusBar().showMessage('しっかり塗りつぶしました')
+            return
         _sel = next(((i, x) for i, x in reversed(list(enumerate(getattr(self,'drawn_shapes',[]))))
                      if x[0].size() == self.pix.size() and QRect(x[1],x[2]).normalized().contains(pt)), None)
         _sel_idx, ld = _sel if _sel else (-1, None)

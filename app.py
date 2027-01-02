@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.123'
+VERSION = '0.1.124'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -738,9 +738,12 @@ class Canvas(QLabel):
                 p.drawPath(path)
             elif self.mode == 'heart':
                 path = QPainterPath(); x,y,w,h = r.x(),r.y(),r.width(),r.height()
-                path.moveTo(cx, y+h*0.32)
-                path.cubicTo(x+w*0.05, y-h*0.05, x-w*0.05, y+h*0.55, cx, y+h)
-                path.cubicTo(x+w*1.05, y+h*0.55, x+w*0.95, y-h*0.05, cx, y+h*0.32)
+                path.moveTo(cx, y+h*0.95)
+                path.cubicTo(x-w*0.05, y+h*0.55, x-w*0.15, y, x+w*0.3, y)
+                path.cubicTo(x+w*0.45, y, cx, y+h*0.18, cx, y+h*0.3)
+                path.cubicTo(cx, y+h*0.18, x+w*0.55, y, x+w*0.7, y)
+                path.cubicTo(x+w*1.15, y, x+w*1.05, y+h*0.55, cx, y+h*0.95)
+                path.closeSubpath()
                 p.drawPath(path)
             else:
                 # 三角・五角: ドラッグした範囲いっぱいに収める（範囲からはみ出さない）
@@ -892,13 +895,15 @@ class Main(QMainWindow):
         group('文字', [('文字入力',lambda:self.set_mode('text'))])
         group('フォトフレーム', [('4:3',lambda:self._photo_frame('43')),('円形',lambda:self._photo_frame('circle')),('ハート',lambda:self._photo_frame('heart')),('枠線 ON  ○━━●',lambda:self._frame_border(not getattr(self,'_frame_border_on',True)))])
         group('消去', [('パーツ',lambda:self.set_mode('erase_part')),('全パーツ',lambda:self.erase_all()),('修正ペン',lambda:self.set_mode('erase_pen'))])
-        self._shape_btns = {}; self._frame_toggle_btn = None; self._frame_circle_btn = None
+        self._shape_btns = {}; self._frame_toggle_btn = None; self._frame_circle_btn = None; self._frame_heart_btn = None
         for label,b,grp in self._menu_btns:
             if grp == 'フォトフレーム' and label.startswith('枠線'):
                 self._frame_toggle_btn = b
             if grp == 'フォトフレーム' and label == '円形':
                 self._frame_circle_btn = b
-            if label in ('円形','三角','四角','五角','星','吹き出し','ハート') and (grp == '図形' or (grp == 'フォトフレーム' and label == '円形')):
+            if grp == 'フォトフレーム' and label == 'ハート':
+                self._frame_heart_btn = b
+            if label in ('円形','三角','四角','五角','星','吹き出し','ハート') and (grp == '図形' or (grp == 'フォトフレーム' and label in ('円形','ハート'))):
                 if grp == '図形': self._shape_btns[label] = b
                 b.setIcon(self.shape_icon(label, self.palette().color(QPalette.ColorRole.WindowText))); b.setIconSize(QSize(18,18))
         self._shape_icon_sel = ''
@@ -988,9 +993,12 @@ class Main(QMainWindow):
             self._shape_icon_sel = sel_shape
             for label,b in getattr(self,'_shape_btns',{}).items():
                 b.setIcon(self.shape_icon(label, QColor('#000000') if label==sel_shape else self.palette().color(QPalette.ColorRole.WindowText)))
-        if _frame_sel != getattr(self,'_frame_icon_sel','') and getattr(self,'_frame_circle_btn',None) is not None:
+        if _frame_sel != getattr(self,'_frame_icon_sel',''):
             self._frame_icon_sel = _frame_sel
-            self._frame_circle_btn.setIcon(self.shape_icon('円形', QColor('#000000') if _frame_sel=='円形' else self.palette().color(QPalette.ColorRole.WindowText)))
+            if getattr(self,'_frame_circle_btn',None) is not None:
+                self._frame_circle_btn.setIcon(self.shape_icon('円形', QColor('#000000') if _frame_sel=='円形' else self.palette().color(QPalette.ColorRole.WindowText)))
+            if getattr(self,'_frame_heart_btn',None) is not None:
+                self._frame_heart_btn.setIcon(self.shape_icon('ハート', QColor('#000000') if _frame_sel=='ハート' else self.palette().color(QPalette.ColorRole.WindowText)))
         if c.mode == 'erase_pen':
             d=max(4,min(1024,round(c.pen_w*4*c.zoom))); pm=QPixmap(d+2,d+2); pm.fill(Qt.GlobalColor.transparent)
             pp=QPainter(pm); pp.setPen(QPen(QColor('#000000'),2)); pp.drawEllipse(1,1,d,d); pp.setPen(QPen(QColor('#ffffff'),1)); pp.drawEllipse(2,2,d-2,d-2); pp.end()
@@ -1329,10 +1337,10 @@ class Main(QMainWindow):
         elif kind == 'heart':
             cx, ww, hh = w / 2, x1 - x0, y1 - y0
             path.moveTo(cx, y0 + hh * 0.95)
-            path.cubicTo(x0, y0 + hh * 0.55, x0 - ww * 0.05, y0, x0 + ww * 0.3, y0)
+            path.cubicTo(x0 - ww * 0.05, y0 + hh * 0.55, x0 - ww * 0.15, y0, x0 + ww * 0.3, y0)
             path.cubicTo(x0 + ww * 0.45, y0, cx, y0 + hh * 0.18, cx, y0 + hh * 0.3)
             path.cubicTo(cx, y0 + hh * 0.18, x0 + ww * 0.55, y0, x0 + ww * 0.7, y0)
-            path.cubicTo(x0 + ww * 1.05, y0, x1, y0 + hh * 0.55, cx, y0 + hh * 0.95)
+            path.cubicTo(x0 + ww * 1.15, y0, x1 + ww * 0.05, y0 + hh * 0.55, cx, y0 + hh * 0.95)
             path.closeSubpath()
         else:
             path.addRect(x0, y0, x1 - x0, y1 - y0)

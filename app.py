@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.129'
+VERSION = '0.1.130'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -18,9 +18,9 @@ def heart_path(x, y, w, h):
     pts=[]
     for i in range(121):
         t=2*math.pi*i/120
-        px=16*math.copysign(abs(math.sin(t))**2.2,math.sin(t))
+        px=16*math.sin(t)**3
         py=13*math.cos(t)-5*math.cos(2*t)-2*math.cos(3*t)-math.cos(4*t)
-        pts.append((px,py))
+        px*= (1+0.35*max(0,(-py)/17)) if py<0 else 1; pts.append((px,py))
     xs=[a for a,b in pts]; ys=[b for a,b in pts]
     path=QPainterPath()
     for i,(px,py) in enumerate(pts):

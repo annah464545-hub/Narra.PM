@@ -8,25 +8,25 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.127'
+VERSION = '0.1.128'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
 ARC = {'.zip','.cbz'}
 
 def heart_path(x, y, w, h):
-    # ハートの基本形はここ1か所だけ。図形・フォトフレーム・メニューアイコンで
-    # 同じ形を使い、指定した範囲の上下左右いっぱいに収まる（制御点は範囲外でも
-    # 曲線自体の左右端は範囲の端に一致する）ように調整してある。
-    cx = x + w / 2
-    path = QPainterPath()
-    path.moveTo(cx, y + h)
-    path.cubicTo(x - w * 0.061, y + h * 0.55, x - w * 0.181, y, x + w * 0.3, y)
-    path.cubicTo(x + w * 0.45, y, cx, y + h * 0.18, cx, y + h * 0.3)
-    path.cubicTo(cx, y + h * 0.18, x + w * 0.55, y, x + w * 0.7, y)
-    path.cubicTo(x + w * 1.181, y, x + w * 1.061, y + h * 0.55, cx, y + h)
-    path.closeSubpath()
-    return path
+    pts=[]
+    for i in range(121):
+        t=2*math.pi*i/120
+        px=16*math.sin(t)**3
+        py=13*math.cos(t)-5*math.cos(2*t)-2*math.cos(3*t)-math.cos(4*t)
+        pts.append((px,py))
+    xs=[a for a,b in pts]; ys=[b for a,b in pts]
+    path=QPainterPath()
+    for i,(px,py) in enumerate(pts):
+        X=x+(px-min(xs))/(max(xs)-min(xs))*w; Y=y+(max(ys)-py)/(max(ys)-min(ys))*h
+        path.moveTo(X,Y) if i==0 else path.lineTo(X,Y)
+    path.closeSubpath(); return path
 
 
 def toolbar_icon(kind, color):

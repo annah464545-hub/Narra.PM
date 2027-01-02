@@ -8,7 +8,7 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.132'
+VERSION = '0.1.133'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
@@ -23,7 +23,7 @@ def heart_path(x, y, w, h):
         # 下部は直線寄りに広げる。広げ始め（py=0）で傾きが急に変わると両脇に折れ目が出るため、
         # 滑らかな増え方（smoothstep）にし、上部（py>=0）は変えない。
         if py<0:
-            s=(-py)/17; px*=1+0.8*s*s*(3-2*s)
+            s=(-py)/17; px*=1+0.45*s*s*(3-2*s)
         pts.append((px,py))
     xs=[a for a,b in pts]; ys=[b for a,b in pts]
     path=QPainterPath()

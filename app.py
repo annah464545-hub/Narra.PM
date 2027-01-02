@@ -8,11 +8,26 @@ from PyQt6.QtWidgets import (QApplication, QMainWindow, QLabel, QFileDialog, QTo
 from PyQt6.QtMultimedia import QMediaPlayer, QAudioOutput
 from PyQt6.QtMultimediaWidgets import QVideoWidget
 
-VERSION = '0.1.126'
+VERSION = '0.1.127'
 RAW = {'.cr2','.cr3','.nef','.arw','.dng','.orf','.rw2','.raf','.pef','.srw','.x3f','.erf','.kdc','.mrw','.nrw','.rwl','.iiq','.3fr','.fff'}
 IMG = {'.jpg','.jpeg','.png','.bmp','.gif','.webp','.tif','.tiff','.heic','.heif','.avif','.ico','.ppm','.pgm','.pbm','.pnm','.tga','.dds','.jp2','.j2k','.jpf','.jpx','.pcx','.sgi','.xbm','.xpm'} | RAW
 VID = {'.mp4','.mkv','.mov','.avi','.webm','.wmv','.m4v'}
 ARC = {'.zip','.cbz'}
+
+def heart_path(x, y, w, h):
+    # ハートの基本形はここ1か所だけ。図形・フォトフレーム・メニューアイコンで
+    # 同じ形を使い、指定した範囲の上下左右いっぱいに収まる（制御点は範囲外でも
+    # 曲線自体の左右端は範囲の端に一致する）ように調整してある。
+    cx = x + w / 2
+    path = QPainterPath()
+    path.moveTo(cx, y + h)
+    path.cubicTo(x - w * 0.061, y + h * 0.55, x - w * 0.181, y, x + w * 0.3, y)
+    path.cubicTo(x + w * 0.45, y, cx, y + h * 0.18, cx, y + h * 0.3)
+    path.cubicTo(cx, y + h * 0.18, x + w * 0.55, y, x + w * 0.7, y)
+    path.cubicTo(x + w * 1.181, y, x + w * 1.061, y + h * 0.55, cx, y + h)
+    path.closeSubpath()
+    return path
+
 
 def toolbar_icon(kind, color):
     # 上部メニューの記号は文字のままではフォント次第で小さく見える（特に戻す・回転・切り取り）ため、
@@ -737,14 +752,7 @@ class Canvas(QLabel):
                 [path.lineTo(pt) for pt in pts[1:]]
                 p.drawPath(path)
             elif self.mode == 'heart':
-                path = QPainterPath(); x,y,w,h = r.x(),r.y(),r.width(),r.height()
-                path.moveTo(cx, y+h)
-                path.cubicTo(x-w*0.2, y+h*0.55, x-w*0.3, y, x+w*0.3, y)
-                path.cubicTo(x+w*0.45, y, cx, y+h*0.18, cx, y+h*0.3)
-                path.cubicTo(cx, y+h*0.18, x+w*0.55, y, x+w*0.7, y)
-                path.cubicTo(x+w*1.3, y, x+w*1.2, y+h*0.55, cx, y+h)
-                path.closeSubpath()
-                p.drawPath(path)
+                p.drawPath(heart_path(r.x(), r.y(), r.width(), r.height()))
             else:
                 # 三角・五角: ドラッグした範囲いっぱいに収める（範囲からはみ出さない）
                 n = 3 if self.mode=='triangle' else 5
@@ -976,8 +984,7 @@ class Main(QMainWindow):
         elif label=='五角': pp.drawPolygon(QPolygon([QPoint(int(18+14*math.cos(-math.pi/2+i*2*math.pi/5)),int(18+14*math.sin(-math.pi/2+i*2*math.pi/5))) for i in range(5)]))
         elif label=='星': pp.drawPolygon(QPolygon([QPoint(int(18+(15 if i%2==0 else 6)*math.cos(-math.pi/2+i*math.pi/5)),int(18+(15 if i%2==0 else 6)*math.sin(-math.pi/2+i*math.pi/5))) for i in range(10)]))
         elif label=='吹き出し': pp.drawEllipse(4,6,28,20); pp.drawLine(12,25,9,33); pp.drawLine(9,33,19,26)
-        elif label=='ハート':
-            path=QPainterPath(); path.moveTo(18,31); path.cubicTo(4,20,5,6,12,6); path.cubicTo(16,6,18,10,18,13); path.cubicTo(18,10,20,6,24,6); path.cubicTo(31,6,32,20,18,31); pp.drawPath(path)
+        elif label=='ハート': pp.drawPath(heart_path(5,5,26,26))
         pp.end(); return QIcon(pm)
     def refresh_cursor(self):
         c = self.canvas
@@ -1335,13 +1342,7 @@ class Main(QMainWindow):
         if kind == 'circle':
             path.addEllipse(x0, y0, x1 - x0, y1 - y0)
         elif kind == 'heart':
-            cx, ww, hh = w / 2, x1 - x0, y1 - y0
-            path.moveTo(cx, y0 + hh)
-            path.cubicTo(x0 - ww * 0.05, y0 + hh * 0.55, x0 - ww * 0.15, y0, x0 + ww * 0.3, y0)
-            path.cubicTo(x0 + ww * 0.45, y0, cx, y0 + hh * 0.18, cx, y0 + hh * 0.3)
-            path.cubicTo(cx, y0 + hh * 0.18, x0 + ww * 0.55, y0, x0 + ww * 0.7, y0)
-            path.cubicTo(x0 + ww * 1.15, y0, x1 + ww * 0.05, y0 + hh * 0.55, cx, y0 + hh)
-            path.closeSubpath()
+            return heart_path(x0, y0, x1 - x0, y1 - y0)
         else:
             path.addRect(x0, y0, x1 - x0, y1 - y0)
         return path
